@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PhotoViewerComponent } from './photo-viewer';
-import { PhotoService } from '../../services/photo';
+import { PhotoService, PhotoVideoMatch, PhotoVideosResponse } from '../../services/photo';
 import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
@@ -14,6 +14,8 @@ describe('PhotoViewerComponent', () => {
     getImageUrl: (path: string) => path,
     getSummary: (id: number) => of<{ summary: string | null }>({ summary: null }),
     getSummarySpeech: (id: number, summary: string) => of(new Blob(['audio'])),
+    getPhotoVideos: (id: number) => of<PhotoVideosResponse>({ photoId: id, hasVideo: false, matches: [] }),
+    rejectVideoMatch: (matchId: number) => of<PhotoVideosResponse>({ photoId: 1, hasVideo: false, matches: [] }),
     getPhoto: (id: number) => of({}),
     viewPhoto: (id: number) => of({}),
     ratePhoto: (id: number, score: number) => of({}),
@@ -184,6 +186,69 @@ describe('PhotoViewerComponent', () => {
     clock.mockReturnValue(30000); component.scrollSummary();
     expect(component.summary).toBe('second');
     buttons[2].click(); expect(component.summary).toBe('first');
+  });
+
+  it('loads matched videos, toggles via V and Escape, and ignores stale video responses', () => {
+    const sampleMatch: PhotoVideoMatch = {
+      matchId: 7,
+      videoId: 3,
+      fileName: 'clip.mp4',
+      filePath: 'girls/Videos/clip.mp4',
+      durationSeconds: 120,
+      width: 1920,
+      height: 1080,
+      isBrowserPlayable: true,
+      rank: 1,
+      timestampSeconds: 45,
+      clipStartSeconds: 30,
+      clipEndSeconds: 60,
+      frameSimilarity: 0.87,
+      confidence: 0.84,
+      source: 'auto',
+      streamUrl: '/api/videos/3/stream',
+    };
+    const oldRes = new Subject<PhotoVideosResponse>();
+    const newRes = new Subject<PhotoVideosResponse>();
+    vi.spyOn(photoServiceMock, 'getPhotoVideos')
+      .mockReturnValueOnce(oldRes)
+      .mockReturnValueOnce(newRes);
+
+    component.updateOverlay(1);
+    component.updateOverlay(2);
+    newRes.next({ photoId: 2, hasVideo: true, matches: [sampleMatch] });
+    oldRes.next({ photoId: 1, hasVideo: true, matches: [{ ...sampleMatch, matchId: 99 }] });
+
+    expect(component.videoMatches.map(m => m.matchId)).toEqual([7]);
+
+    let closedViewer = false;
+    component.close.subscribe(() => (closedViewer = true));
+    const slideNext = vi.fn();
+    component.swiper = { slideNext, slidePrev: vi.fn(), allowTouchMove: true } as any;
+
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'v' }));
+    expect(component.videoMode).toBe(true);
+    expect(component.swiper!.allowTouchMove).toBe(false);
+
+    // ArrowRight should not navigate photos while in video mode
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(slideNext).not.toHaveBeenCalled();
+
+    // First Escape exits video mode without closing the photo viewer
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(component.videoMode).toBe(false);
+    expect(closedViewer).toBe(false);
+    expect(component.swiper!.allowTouchMove).toBe(true);
+
+    // Rejecting last match exits video mode and clears matches
+    vi.spyOn(photoServiceMock, 'rejectVideoMatch').mockReturnValueOnce(
+      of({ photoId: 2, hasVideo: false, matches: [] })
+    );
+    component.enterVideoMode();
+    expect(component.videoMode).toBe(true);
+    component.onRejectVideoMatch(sampleMatch);
+    expect(component.videoMatches).toEqual([]);
+    expect(component.videoMode).toBe(false);
+    component.swiper = null;
   });
 
 });

@@ -48,6 +48,7 @@ public class Startup : IWebStartup
         services.AddScoped<PhotoSummaryService>();
         services.Configure<TtsOptions>(configuration.GetSection(TtsOptions.SectionName));
         services.AddScoped<PhotoSpeechService>();
+        services.AddScoped<VideoMatchService>();
 
         services.AddHostedService<PredictorBackgroundService>();
         services.AddHostedService<SummaryBackgroundService>();

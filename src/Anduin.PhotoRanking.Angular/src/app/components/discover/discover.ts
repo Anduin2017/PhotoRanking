@@ -1,7 +1,8 @@
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { Photo, PhotoService } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 
@@ -12,8 +13,9 @@ import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
   templateUrl: './discover.html',
   styleUrl: './discover.css',
 })
-export class DiscoverComponent implements OnInit {
+export class DiscoverComponent implements OnInit, OnDestroy {
   photos: Photo[] = [];
+  videoPhotoIds = new Set<number>();
   page = 1;
   isLoading = false;
   hasMore = true;
@@ -28,6 +30,7 @@ export class DiscoverComponent implements OnInit {
   loadingMaxScore: number | null = null;
   loadingSortBy: string | null = null; // Track which sortBy is currently being loaded
   loadingShuffleSeed: number | null = null;
+  private videoClearedSub: Subscription | null = null;
 
   viewerOpen = false;
   initialPhotoId: number | null = null;
@@ -35,12 +38,20 @@ export class DiscoverComponent implements OnInit {
   constructor(public photoService: PhotoService, private route: ActivatedRoute, private router: Router) { }
 
   ngOnInit() {
+    this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
+      this.videoPhotoIds.delete(photoId);
+    }) ?? null;
+
     this.route.params.subscribe(params => { // Use query params or route params for mode? Old app used hash route #discover/waiting
       // We will move mode to route param in app.routes
     });
 
     // Default load
     this.loadMore();
+  }
+
+  ngOnDestroy() {
+    this.videoClearedSub?.unsubscribe();
   }
 
   setMode(mode: string) {
@@ -69,6 +80,7 @@ export class DiscoverComponent implements OnInit {
 
   private resetAndLoad() {
     this.photos = [];
+    this.videoPhotoIds.clear();
     this.page = 1;
     this.hasMore = true;
     this.isLoading = false; // Reset loading state to allow immediate new request
@@ -112,18 +124,14 @@ export class DiscoverComponent implements OnInit {
           return;
         }
 
-        if (newPhotos.length === 0) {
-          if (this.page === 1) {
-            // specific empty state handling if needed
-          }
-        }
-
         if (newPhotos.length < this.pageSize) {
           this.hasMore = false;
         }
 
         const existingIds = new Set(this.photos.map(photo => photo.id));
-        this.photos = [...this.photos, ...newPhotos.filter(photo => !existingIds.has(photo.id))];
+        const uniquePhotos = newPhotos.filter(photo => !existingIds.has(photo.id));
+        this.photos = [...this.photos, ...uniquePhotos];
+        this.loadVideoBadges(uniquePhotos);
         this.page++;
         this.isLoading = false;
       },
@@ -140,6 +148,18 @@ export class DiscoverComponent implements OnInit {
         console.error('Error loading discover', err);
         this.isLoading = false;
       }
+    });
+  }
+
+  private loadVideoBadges(photos: Photo[]) {
+    if (photos.length === 0 || typeof this.photoService.getPhotoVideoBatch !== 'function') return;
+    this.photoService.getPhotoVideoBatch(photos.map(p => p.id)).subscribe({
+      next: res => {
+        for (const id of res.photoIdsWithVideo ?? []) {
+          this.videoPhotoIds.add(id);
+        }
+      },
+      error: () => { /* Ignore badge lookup errors */ }
     });
   }
 

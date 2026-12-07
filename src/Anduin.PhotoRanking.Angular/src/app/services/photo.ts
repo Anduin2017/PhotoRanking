@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { EMPTY, Observable, expand, map, of, retry, Subject, switchMap, takeWhile, tap, throwError, timer } from 'rxjs';
+import { EMPTY, forkJoin, Observable, expand, map, of, retry, Subject, switchMap, takeWhile, tap, throwError, timer } from 'rxjs';
 
 export interface SpeechJob {
   id: string;
@@ -59,6 +59,55 @@ export interface Photo {
 export interface AlbumDetails {
   album: Album;
   photos: Photo[];
+}
+
+export interface PhotoVideoMatch {
+  matchId: number;
+  videoId: number;
+  fileName: string;
+  filePath: string;
+  durationSeconds: number;
+  width: number;
+  height: number;
+  videoCodec?: string | null;
+  audioCodec?: string | null;
+  isBrowserPlayable: boolean;
+  rank: number;
+  timestampSeconds: number;
+  clipStartSeconds: number;
+  clipEndSeconds: number;
+  frameSimilarity: number;
+  confidence: number;
+  source: string;
+  streamUrl: string;
+}
+
+export interface PhotoVideosResponse {
+  photoId: number;
+  hasVideo: boolean;
+  matches: PhotoVideoMatch[];
+}
+
+export interface PhotoVideoBatchResponse {
+  photoIdsWithVideo: number[];
+}
+
+export interface AlbumVideoLink {
+  linkId: number;
+  albumId: string;
+  videoId: number;
+  fileName: string;
+  filePath: string;
+  durationSeconds: number;
+  width: number;
+  height: number;
+  isBrowserPlayable: boolean;
+  confidence: number;
+  matchedPhotoCount: number;
+  totalPhotoCount: number;
+  averageSimilarity: number;
+  source: string;
+  streamUrl: string;
 }
 
 export interface SummaryResponses {
@@ -129,6 +178,7 @@ export class PhotoService {
   private apiBase = '/api';
 
   public ratingChanged$ = new Subject<void>();
+  public photoVideoCleared$ = new Subject<number>();
 
   constructor(private http: HttpClient) { }
 
@@ -167,6 +217,48 @@ export class PhotoService {
 
   getSummary(photoId: number): Observable<SummaryResponses> {
     return this.http.get<SummaryResponses>(`${this.apiBase}/summary/photos/${photoId}`);
+  }
+
+  getPhotoVideos(photoId: number): Observable<PhotoVideosResponse> {
+    return this.http.get<PhotoVideosResponse>(`${this.apiBase}/videos/photos/${photoId}`);
+  }
+
+  getPhotoVideoBatch(photoIds: number[]): Observable<PhotoVideoBatchResponse> {
+    const unique = Array.from(new Set(photoIds.filter(id => id > 0)));
+    if (unique.length === 0) {
+      return of({ photoIdsWithVideo: [] });
+    }
+    const chunkSize = 200;
+    if (unique.length <= chunkSize) {
+      return this.http.post<PhotoVideoBatchResponse>(`${this.apiBase}/videos/photos/batch`, { photoIds: unique });
+    }
+    const requests: Observable<PhotoVideoBatchResponse>[] = [];
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      requests.push(
+        this.http.post<PhotoVideoBatchResponse>(`${this.apiBase}/videos/photos/batch`, {
+          photoIds: unique.slice(i, i + chunkSize)
+        })
+      );
+    }
+    return forkJoin(requests).pipe(
+      map(responses => ({
+        photoIdsWithVideo: Array.from(new Set(responses.flatMap(r => r.photoIdsWithVideo)))
+      }))
+    );
+  }
+
+  getAlbumVideos(albumId: string): Observable<AlbumVideoLink[]> {
+    return this.http.get<AlbumVideoLink[]>(`${this.apiBase}/videos/albums/${encodeURIComponent(albumId)}`);
+  }
+
+  rejectVideoMatch(matchId: number): Observable<PhotoVideosResponse> {
+    return this.http.post<PhotoVideosResponse>(`${this.apiBase}/videos/matches/${matchId}/reject`, {}).pipe(
+      tap(response => {
+        if (!response.hasVideo) {
+          this.photoVideoCleared$.next(response.photoId);
+        }
+      })
+    );
   }
 
   getImageUrl(filePath: string): string {

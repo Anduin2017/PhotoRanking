@@ -73,4 +73,24 @@ describe('PhotoService', () => {
     expect(error.mock.calls[0][0].status).toBe(429);
     http.expectNone(base);
   });
+
+  it('chunks batch video badge requests and notifies when a photo loses its last match', () => {
+    const ids = Array.from({ length: 205 }, (_, i) => i + 1);
+    let merged: number[] = [];
+    service.getPhotoVideoBatch(ids).subscribe(res => (merged = res.photoIdsWithVideo));
+
+    const reqs = http.match('/api/videos/photos/batch');
+    expect(reqs).toHaveLength(2);
+    expect(reqs[0].request.body.photoIds).toHaveLength(200);
+    expect(reqs[1].request.body.photoIds).toHaveLength(5);
+    reqs[0].flush({ photoIdsWithVideo: [1, 42] });
+    reqs[1].flush({ photoIdsWithVideo: [204] });
+    expect(merged).toEqual([1, 42, 204]);
+
+    const cleared: number[] = [];
+    service.photoVideoCleared$.subscribe(id => cleared.push(id));
+    service.rejectVideoMatch(9).subscribe();
+    http.expectOne('/api/videos/matches/9/reject').flush({ photoId: 42, hasVideo: false, matches: [] });
+    expect(cleared).toEqual([42]);
+  });
 });

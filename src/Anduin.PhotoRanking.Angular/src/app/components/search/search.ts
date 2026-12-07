@@ -1,5 +1,6 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { Photo, PhotoService } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 
@@ -10,8 +11,9 @@ import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
   templateUrl: './search.html',
   styleUrl: './search.css',
 })
-export class SearchComponent implements OnDestroy {
+export class SearchComponent implements OnInit, OnDestroy {
   photos: Photo[] = [];
+  videoPhotoIds = new Set<number>();
 
   queryImageUrl: string | null = null;
   isLoading = false;
@@ -22,10 +24,18 @@ export class SearchComponent implements OnDestroy {
   initialPhotoId: number | null = null;
 
   private objectUrl: string | null = null;
+  private videoClearedSub: Subscription | null = null;
 
   constructor(public photoService: PhotoService) { }
 
+  ngOnInit() {
+    this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
+      this.videoPhotoIds.delete(photoId);
+    }) ?? null;
+  }
+
   ngOnDestroy() {
+    this.videoClearedSub?.unsubscribe();
     this.revokeObjectUrl();
   }
 
@@ -78,16 +88,30 @@ export class SearchComponent implements OnDestroy {
     this.isLoading = true;
     this.hasSearched = true;
     this.photos = [];
+    this.videoPhotoIds.clear();
 
     this.photoService.searchByImage(file).subscribe({
       next: (results) => {
         this.photos = results;
+        this.loadVideoBadges(results);
         this.isLoading = false;
       },
       error: (err) => {
         console.error('Search failed', err);
         this.isLoading = false;
       }
+    });
+  }
+
+  private loadVideoBadges(photos: Photo[]) {
+    if (photos.length === 0 || typeof this.photoService.getPhotoVideoBatch !== 'function') return;
+    this.photoService.getPhotoVideoBatch(photos.map(p => p.id)).subscribe({
+      next: res => {
+        for (const id of res.photoIdsWithVideo ?? []) {
+          this.videoPhotoIds.add(id);
+        }
+      },
+      error: () => { /* Ignore badge lookup errors */ }
     });
   }
 

@@ -94,6 +94,7 @@ public class MigrationCompatibilityTests
         CollectionAssert.Contains(indexNames, "IX_Photos_PredictionUncertainty");
         CollectionAssert.Contains(indexNames, "IX_Photos_PredictionNovelty");
     }
+
     [TestMethod]
     public async Task SummaryResponsesMigrationPreservesExistingFinalPoems()
     {
@@ -142,5 +143,55 @@ public class MigrationCompatibilityTests
         Assert.AreEqual(6d, photo.IndependentScore);
         Assert.IsNull(photo.SummaryCheckpointPromptsModifiedAt);
         Assert.AreEqual(0, photo.SummaryCompletedRounds);
+    }
+
+    [TestMethod]
+    public async Task VideoMatchingMigrationPreservesExistingDataAndCreatesVideoTables()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        var migrator = context.Database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261117082544_SummaryCheckpoints");
+        await context.Database.ExecuteSqlRawAsync("""
+            INSERT INTO Albums (AlbumId,Name,AlbumScore,KnownRate,StandardDeviation,PhotoCount,CreatedAt,UpdatedAt,RatedPhotoCount)
+            VALUES ('girls/Hegre/Set1','Set1',4.5,0.8,0.4,1,'2026-01-01','2026-01-01',1);
+            INSERT INTO Photos (Id,FilePath,IndependentScore,OverallScore,Knownness,RatingCount,IsFixed,ViewCount,CreatedAt,
+                AlbumId,FileSize,LastModified,Summary,SummaryGeneratedAt,SummaryResponse1,SummaryResponse2,SummaryCompletedRounds)
+            VALUES (10,'girls/Hegre/Set1/001.jpg',5,0,0,0,0,3,'2026-01-01','girls/Hegre/Set1',456,'2026-01-01',
+                'Keep summary','2026-11-17 09:00:00','R1','R2',3);
+            """);
+
+        await migrator.MigrateAsync();
+
+        var photo = await context.Photos.SingleAsync(p => p.Id == 10);
+        Assert.AreEqual("girls/Hegre/Set1/001.jpg", photo.FilePath);
+        Assert.AreEqual("Keep summary", photo.Summary);
+        Assert.AreEqual(3, photo.SummaryCompletedRounds);
+
+        var tables = new List<string>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
+        }
+
+        CollectionAssert.Contains(tables, "Videos");
+        CollectionAssert.Contains(tables, "AlbumVideoLinks");
+        CollectionAssert.Contains(tables, "PhotoVideoMatches");
+
+        var indexes = new List<string>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('Videos','AlbumVideoLinks','PhotoVideoMatches')";
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) indexes.Add(reader.GetString(0));
+        }
+
+        CollectionAssert.Contains(indexes, "IX_Videos_FilePath");
+        CollectionAssert.Contains(indexes, "IX_AlbumVideoLinks_AlbumId_VideoId");
+        CollectionAssert.Contains(indexes, "IX_PhotoVideoMatches_PhotoId_VideoId");
+        CollectionAssert.Contains(indexes, "IX_PhotoVideoMatches_PhotoId_IsRejected_Rank");
     }
 }

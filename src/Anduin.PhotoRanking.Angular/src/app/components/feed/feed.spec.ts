@@ -52,4 +52,24 @@ describe('FeedComponent', () => {
     expect(comparison.textContent).toContain('AI 评分前预测');
     expect(comparison.textContent).toContain('4.37');
   });
+
+  it('renders a video badge for photos with matched videos and removes it when cleared', () => {
+    const photo: Photo = {
+      id: 77,
+      filePath: 'photo.jpg',
+      albumId: 'album',
+      viewCount: 0,
+      createdAt: '2026-08-27T00:00:00Z'
+    };
+    component.photos = [photo];
+    component.videoPhotoIds.add(77);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.video-badge')).toBeTruthy();
+
+    component.photoService.photoVideoCleared$.next(77);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.video-badge')).toBeNull();
+  });
 });
