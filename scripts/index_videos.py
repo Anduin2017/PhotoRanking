@@ -36,6 +36,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -661,6 +662,32 @@ def _cosine_matrix(photo_vecs, frame_vecs):
     return result
 
 
+def _build_coarse_pool_index(
+    pool_videos: Sequence[str],
+    frame_mats_np: Dict[str, object],
+    max_frames_per_video: int = 32,
+):
+    """Build a contiguous (C, CLIP_DIM) coarse frame matrix and video-index map for BLAS shortlisting."""
+    assert np is not None
+    chunks = []
+    vid_indices = []
+    for v_idx, vp in enumerate(pool_videos):
+        fmat = frame_mats_np.get(vp)
+        if fmat is None or fmat.shape[0] == 0:
+            continue
+        n_frames = fmat.shape[0]
+        if n_frames <= max_frames_per_video:
+            sub = fmat
+        else:
+            pick = np.linspace(0, n_frames - 1, max_frames_per_video, dtype=np.int64)
+            sub = fmat[pick]
+        chunks.append(sub)
+        vid_indices.append(np.full(sub.shape[0], v_idx, dtype=np.int32))
+    if not chunks:
+        return None, None
+    return np.ascontiguousarray(np.vstack(chunks), dtype=np.float32), np.concatenate(vid_indices)
+
+
 def compute_matches(
     albums: Dict[str, List[PhotoRecord]],
     videos: Dict[str, VideoMeta],
@@ -672,9 +699,12 @@ def compute_matches(
     album_min_avg_sim: float = 0.68,
     clip_half_window: float = 15.0,
     max_candidates: int = 3,
+    paired_only: bool = False,
+    shortlist_k: int = 24,
 ) -> Tuple[List[AlbumLinkCandidate], List[PhotoMatchCandidate]]:
     """
-    Two-stage lenient matching:
+    Two-stage lenient matching with BLAS coarse-to-fine shortlisting:
+      Stage 0: Collection-pair scoping + coarse BLAS shortlist (top-K candidate videos per album).
       Stage 1: Album-level voting to discover AlbumVideoLinks.
       Stage 2: Per-photo candidate matching + within-album temporal smoothing.
     """
@@ -682,51 +712,145 @@ def compute_matches(
     if not video_paths or not albums:
         return [], []
 
+    # Pre-convert video frame matrices once instead of inside every album loop
+    frame_mats_np: Dict[str, object] = {}
+    if np is not None:
+        for vp in video_paths:
+            ts_list, fmat = frames_by_video[vp]
+            if ts_list:
+                frame_mats_np[vp] = np.ascontiguousarray(np.asarray(fmat, dtype=np.float32))
+
+    # Lazily cached per-pool candidate video lists and coarse BLAS matrices
+    pool_videos_cache: Dict[Tuple[str, ...], List[str]] = {}
+    pool_coarse_cache: Dict[Tuple[str, ...], Tuple[object, object]] = {}
+
+    def get_pool_videos(prefixes: Tuple[str, ...]) -> List[str]:
+        if prefixes not in pool_videos_cache:
+            if prefixes == ("__all__",):
+                pool_videos_cache[prefixes] = video_paths
+            else:
+                pool_videos_cache[prefixes] = [
+                    vp
+                    for vp in video_paths
+                    if any(vp == pref or vp.startswith(pref + "/") for pref in prefixes)
+                ]
+        return pool_videos_cache[prefixes]
+
+    def get_coarse_index(pool_key: Tuple[str, ...], pool_vids: Sequence[str]):
+        if pool_key not in pool_coarse_cache:
+            pool_coarse_cache[pool_key] = _build_coarse_pool_index(pool_vids, frame_mats_np)
+        return pool_coarse_cache[pool_key]
+
     album_links: List[AlbumLinkCandidate] = []
     photo_matches: List[PhotoMatchCandidate] = []
+    active_threshold = min(min_similarity, album_vote_threshold)
+    peak_cutoff = active_threshold - 0.04
+    t_start = time.monotonic()
+    evaluated_albums = 0
 
     for album_id, photos in albums.items():
         if not photos:
             continue
 
-        paired_prefixes = paired_video_prefixes(album_id, collection_pairs)
-        paired_videos = [
-            vp
-            for vp in video_paths
-            if any(vp == pref or vp.startswith(pref + "/") for pref in paired_prefixes)
-        ]
-        # Prefer paired collection first; include all videos if no paired collection exists
-        candidate_video_pool = paired_videos if paired_videos else video_paths
+        paired_prefixes = tuple(paired_video_prefixes(album_id, collection_pairs))
+        if paired_prefixes:
+            paired_videos = get_pool_videos(paired_prefixes)
+            if not paired_videos:
+                # Explicitly paired collection has no indexed videos yet; do not fall back to unrelated videos
+                continue
+            candidate_video_pool = paired_videos
+            pool_key = paired_prefixes
+            paired_set = set(paired_videos)
+        else:
+            if paired_only:
+                continue
+            candidate_video_pool = get_pool_videos(("__all__",))
+            pool_key = ("__all__",)
+            paired_set = set()
 
-        photo_vecs = [p.vector for p in photos]
+        evaluated_albums += 1
         n_photos = len(photos)
+        photo_mat = None
+        if np is not None:
+            photo_mat = np.ascontiguousarray(np.asarray([p.vector for p in photos], dtype=np.float32))
+            if shortlist_k > 0 and len(candidate_video_pool) > shortlist_k:
+                coarse_mat, vid_idx_map = get_coarse_index(pool_key, candidate_video_pool)
+                if coarse_mat is not None and vid_idx_map is not None:
+                    sample_count = min(32, n_photos)
+                    sample_idx = np.linspace(0, n_photos - 1, sample_count, dtype=np.int64)
+                    coarse_sims = photo_mat[sample_idx] @ coarse_mat.T
+                    col_max = coarse_sims.max(axis=0)
+                    vid_scores = np.full(len(candidate_video_pool), -2.0, dtype=np.float32)
+                    np.maximum.at(vid_scores, vid_idx_map, col_max)
 
-        # Store per-video similarity matrices & top frames for this album
+                    k_pick = min(shortlist_k, len(candidate_video_pool))
+                    top_idx = np.argpartition(-vid_scores, k_pick - 1)[:k_pick]
+                    top_idx = top_idx[np.argsort(-vid_scores[top_idx])]
+                    shortlist_indices = set(int(i) for i in top_idx if vid_scores[i] >= active_threshold - 0.14)
+                    # Always keep at least top max(max_candidates, 6) so lenient borderline candidates are evaluated
+                    for idx_i in top_idx[: max(max_candidates, 6)]:
+                        shortlist_indices.add(int(idx_i))
+                    # Always include videos with direct filename/album token overlap
+                    for idx_i, vp in enumerate(candidate_video_pool):
+                        if name_overlap_bonus(album_id, vp) > 0.0:
+                            shortlist_indices.add(idx_i)
+                    eval_videos = [candidate_video_pool[i] for i in sorted(shortlist_indices)]
+                else:
+                    eval_videos = candidate_video_pool
+            else:
+                eval_videos = candidate_video_pool
+        else:
+            photo_vecs = [p.vector for p in photos]
+            eval_videos = candidate_video_pool
+
+        # Store per-video similarity scores & peaks only for videos that have at least one above-threshold photo
         video_scores_per_photo: Dict[str, List[Tuple[float, float, List[Tuple[float, float]]]]] = {}
-        # value: list over photos of (best_sim, best_ts, top5[(sim, ts)])
 
-        for vp in candidate_video_pool:
+        for vp in eval_videos:
             timestamps, frame_mat = frames_by_video[vp]
             if not timestamps:
                 continue
-            sim_mat = _cosine_matrix(photo_vecs, frame_mat)
-            per_photo: List[Tuple[float, float, List[Tuple[float, float]]]] = []
-            for p_idx in range(n_photos):
-                row = sim_mat[p_idx]
-                if np is not None:
-                    k = min(5, len(timestamps))
-                    if k == len(timestamps):
-                        top_indices = np.argsort(-row)
+            if np is not None and photo_mat is not None:
+                sim_mat = photo_mat @ frame_mats_np[vp].T
+                best_indices = np.argmax(sim_mat, axis=1)
+                best_sims = sim_mat[np.arange(n_photos), best_indices]
+                if float(best_sims.max()) < active_threshold:
+                    continue
+                n_frames = len(timestamps)
+                k_peaks = min(5, n_frames)
+                per_photo: List[Tuple[float, float, List[Tuple[float, float]]]] = []
+                for p_idx in range(n_photos):
+                    b_sim = float(best_sims[p_idx])
+                    b_ts = float(timestamps[int(best_indices[p_idx])])
+                    if b_sim < peak_cutoff:
+                        per_photo.append((b_sim, b_ts, [(b_sim, b_ts)]))
                     else:
-                        part = np.argpartition(-row, k - 1)[:k]
-                        top_indices = part[np.argsort(-row[part])]
-                    peaks = [(float(row[i]), float(timestamps[i])) for i in top_indices]
-                else:
+                        row = sim_mat[p_idx]
+                        if k_peaks == n_frames:
+                            top_f = np.argsort(-row)
+                        else:
+                            part = np.argpartition(-row, k_peaks - 1)[:k_peaks]
+                            top_f = part[np.argsort(-row[part])]
+                        peaks = [(float(row[i]), float(timestamps[i])) for i in top_f]
+                        per_photo.append((peaks[0][0], peaks[0][1], peaks))
+                video_scores_per_photo[vp] = per_photo
+            else:
+                sim_mat = _cosine_matrix(photo_vecs, frame_mat)
+                per_photo = []
+                max_seen = -2.0
+                for p_idx in range(n_photos):
+                    row = sim_mat[p_idx]
                     indexed = sorted(enumerate(row), key=lambda x: x[1], reverse=True)[:5]
                     peaks = [(float(s), float(timestamps[i])) for i, s in indexed]
-                best_sim, best_ts = peaks[0]
-                per_photo.append((best_sim, best_ts, peaks))
-            video_scores_per_photo[vp] = per_photo
+                    best_sim, best_ts = peaks[0]
+                    if best_sim > max_seen:
+                        max_seen = best_sim
+                    per_photo.append((best_sim, best_ts, peaks))
+                if max_seen >= active_threshold:
+                    video_scores_per_photo[vp] = per_photo
+
+        if not video_scores_per_photo:
+            continue
 
         # Stage 1: Album-level voting
         votes: Dict[str, List[float]] = {vp: [] for vp in video_scores_per_photo}
@@ -744,6 +868,7 @@ def compute_matches(
         min_votes = 1 if n_photos <= 5 else max(2, int(math.ceil(n_photos * 0.08)))
         album_linked_scores: Dict[str, float] = {}
         ranked_album_links: List[AlbumLinkCandidate] = []
+        token_bonus_cache = {vp: name_overlap_bonus(album_id, vp) for vp in video_scores_per_photo}
 
         for vp, sims in votes.items():
             if len(sims) < min_votes:
@@ -752,8 +877,8 @@ def compute_matches(
             if avg_sim < album_min_avg_sim:
                 continue
             ratio = len(sims) / n_photos
-            pair_bonus = 0.05 if vp in paired_videos else 0.0
-            token_bonus = name_overlap_bonus(album_id, vp)
+            pair_bonus = 0.05 if vp in paired_set else 0.0
+            token_bonus = token_bonus_cache[vp]
             confidence = min(0.99, avg_sim * 0.80 + min(1.0, ratio * 1.5) * 0.15 + pair_bonus + token_bonus)
             ranked_album_links.append(
                 AlbumLinkCandidate(
@@ -807,8 +932,8 @@ def compute_matches(
                 if sim < min_similarity:
                     continue
                 album_bonus = 0.05 * album_linked_scores.get(vp, 0.0)
-                pair_bonus = 0.03 if vp in paired_videos else 0.0
-                token_bonus = name_overlap_bonus(album_id, vp)
+                pair_bonus = 0.03 if vp in paired_set else 0.0
+                token_bonus = token_bonus_cache[vp]
                 conf = min(0.99, sim + album_bonus + pair_bonus + token_bonus)
                 if conf >= min_confidence:
                     candidates.append((conf, sim, ts, vp))
@@ -834,6 +959,8 @@ def compute_matches(
                     )
                 )
 
+    elapsed = time.monotonic() - t_start
+    print(f"Evaluated {evaluated_albums}/{len(albums)} albums in {elapsed:.2f}s")
     return album_links, photo_matches
 
 
@@ -1045,6 +1172,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--album-min-avg-sim", type=float, default=0.68, help="Minimum average similarity to link an album to a video")
     parser.add_argument("--clip-half-window", type=float, default=15.0, help="Half window around matched timestamp in seconds (default: 15.0)")
     parser.add_argument("--max-candidates", type=int, default=3, help="Max candidate videos per photo/album (default: 3)")
+    parser.add_argument("--paired-only", action="store_true", help="Only match photo albums that belong to a declared photo/video collection pair")
+    parser.add_argument("--shortlist-k", type=int, default=24, help="Coarse BLAS candidate shortlist size per album (default: 24; 0 disables shortlisting)")
     parser.add_argument("--match-only", action="store_true", help="Skip video extraction and re-run matching from existing --index-db")
     parser.add_argument("--dry-run", action="store_true", help="Compute matches and print summary without writing to --app-db")
     return parser.parse_args(argv)
@@ -1091,6 +1220,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         album_min_avg_sim=args.album_min_avg_sim,
         clip_half_window=args.clip_half_window,
         max_candidates=args.max_candidates,
+        paired_only=args.paired_only,
+        shortlist_k=args.shortlist_k,
     )
     matched_photo_count = len({m.photo_id for m in photo_matches})
     print(

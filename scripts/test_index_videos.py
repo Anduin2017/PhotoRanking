@@ -264,5 +264,86 @@ class IndexVideosTests(unittest.TestCase):
             self.assertEqual((indexed2, skipped2), (0, 1))
 
 
+    def test_declared_pair_does_not_fallback_and_paired_only_filters(self):
+        v_shared = make_unit_vec(7)
+        hegre_album = "girls/LargePhotoCollections/Hegre.com-Photos/SetNoVideoYet"
+        wechat_album = "girls/Photos/Wechat/RandomAlbum"
+        bilibili_video = "girls/Videos/Bilibili/LongOpera.mp4"
+
+        albums = {
+            hegre_album: [iv.PhotoRecord(1, f"{hegre_album}/01.jpg", hegre_album, v_shared)],
+            wechat_album: [iv.PhotoRecord(2, f"{wechat_album}/01.jpg", wechat_album, v_shared)],
+        }
+        videos = {
+            bilibili_video: iv.VideoMeta(
+                rel_path=bilibili_video,
+                file_name="LongOpera.mp4",
+                collection="girls/Videos/Bilibili",
+                file_size=1000,
+                last_modified=1700000000.0,
+                duration_seconds=3600.0,
+                width=1920,
+                height=1080,
+                video_codec="h264",
+                audio_codec="aac",
+                is_browser_playable=True,
+            )
+        }
+        frames_by_video = {
+            bilibili_video: ([10.0, 20.0], [v_shared, make_unit_vec(8)]),
+        }
+
+        # Without paired_only: Hegre (declared pair) MUST NOT fall back to Bilibili; Wechat (unpaired) still can match.
+        links_all, matches_all = iv.compute_matches(albums, videos, frames_by_video, paired_only=False)
+        self.assertEqual([l.album_id for l in links_all], [wechat_album])
+        self.assertEqual([m.photo_id for m in matches_all], [2])
+
+        # With paired_only=True: unpaired Wechat album is also skipped.
+        links_po, matches_po = iv.compute_matches(albums, videos, frames_by_video, paired_only=True)
+        self.assertEqual(links_po, [])
+        self.assertEqual(matches_po, [])
+
+    def test_shortlist_k_finds_exact_target_among_many_videos(self):
+        album_id = "girls/LargePhotoCollections/Hegre.com-Photos/TargetSet"
+        target_vec = make_unit_vec(42)
+        albums = {
+            album_id: [
+                iv.PhotoRecord(10, f"{album_id}/01.jpg", album_id, target_vec),
+                iv.PhotoRecord(11, f"{album_id}/02.jpg", album_id, target_vec),
+            ]
+        }
+        videos = {}
+        frames_by_video = {}
+        target_vp = "girls/Videos/Hegre.com/Clip_27.mp4"
+        for i in range(40):
+            vp = f"girls/Videos/Hegre.com/Clip_{i:02d}.mp4"
+            videos[vp] = iv.VideoMeta(
+                rel_path=vp,
+                file_name=Path(vp).name,
+                collection="girls/Videos/Hegre.com",
+                file_size=1000,
+                last_modified=1700000000.0,
+                duration_seconds=300.0,
+                width=1920,
+                height=1080,
+                video_codec="h264",
+                audio_codec="aac",
+                is_browser_playable=True,
+            )
+            if vp == target_vp:
+                frames = [make_unit_vec(100 + j) for j in range(40)]
+                frames[20] = target_vec
+                frames_by_video[vp] = ([float(j * 5) for j in range(40)], frames)
+            else:
+                frames = [make_unit_vec(1000 + i * 50 + j) for j in range(40)]
+                frames_by_video[vp] = ([float(j * 5) for j in range(40)], frames)
+
+        links, matches = iv.compute_matches(albums, videos, frames_by_video, shortlist_k=5, paired_only=True)
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0].video_path, target_vp)
+        self.assertEqual(len(matches), 2)
+        self.assertEqual(matches[0].timestamp_seconds, 100.0)
+
+
 if __name__ == "__main__":
     unittest.main()
