@@ -1,0 +1,237 @@
+.video-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 9, 14, 0.96);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary, #f4f4f8);
+  padding: 1rem 1.25rem;
+  gap: 0.75rem;
+}
+
+.video-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.video-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.video-pill-tag {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--gradient-primary);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.video-filename {
+  font-weight: 600;
+  font-size: 0.98rem;
+  max-width: 36vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-meta {
+  font-size: 0.82rem;
+  color: var(--text-secondary, #b0b3c6);
+}
+
+.video-top-actions,
+.candidate-tabs,
+.video-mode-group,
+.video-seek-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.video-chip-btn {
+  padding: 0.42rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, #3a3d52);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary, #f4f4f8);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.18s ease;
+}
+
+.video-chip-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: rgba(130, 80, 230, 0.28);
+}
+
+.video-chip-btn.active,
+.video-chip-btn.primary {
+  background: var(--gradient-primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.video-chip-btn.danger {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+.video-chip-btn.danger:hover:not(:disabled) {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.video-chip-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.video-warning-banner {
+  padding: 0.5rem 0.85rem;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 0.84rem;
+}
+
+.video-download-link {
+  color: #fff;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.video-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.video-element {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.video-element.flipped {
+  transform: scaleX(-1);
+}
+
+.video-play-prompt {
+  position: absolute;
+  padding: 0.9rem 1.5rem;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  background: rgba(20, 20, 32, 0.85);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.video-error-box {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: rgba(10, 10, 16, 0.88);
+}
+
+.video-bottom-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: var(--bg-card, #1d1e2b);
+  border: 1px solid var(--border, #3a3d52);
+}
+
+.video-timeline {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+.video-timeline-clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.55);
+}
+
+.video-timeline-anchor {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 16px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: #facc15;
+}
+
+.video-timeline-playhead {
+  position: absolute;
+  top: -2px;
+  width: 14px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+}
+
+.video-controls-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.video-time-readout {
+  font-size: 0.84rem;
+  color: var(--text-secondary, #b0b3c6);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  .video-overlay-root {
+    padding: 0.6rem;
+  }
+
+  .video-filename {
+    max-width: 70vw;
+  }
+}

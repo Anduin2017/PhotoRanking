@@ -13,7 +13,7 @@
             </div>
             <div class="stat-badge-large">
                 <span class="label">最高分</span>
-                <span class="value">{{ album.highestScore | number:'1.2-2' }}</span>  <!-- Assuming backend sends this, interface might need update -->
+                <span class="value">{{ album.highestScore | number:'1.2-2' }}</span>
             </div>
              <div class="stat-badge-large">
                 <span class="label">已评分</span>
@@ -47,10 +47,24 @@
         </div>
     </div>
 
+    <div class="album-videos-bar" *ngIf="albumVideos.length > 0">
+        <span class="album-videos-label">关联同步视频 ({{ albumVideos.length }}):</span>
+        <button type="button"
+                class="album-video-chip"
+                *ngFor="let link of albumVideos"
+                (click)="openAlbumVideo(link)"
+                [title]="link.filePath">
+            ▶ {{ link.fileName }}
+        </button>
+    </div>
+
     <!-- Photos Grid -->
     <div class="discover-photos-grid">
         <div *ngFor="let photo of photos" class="discover-item" (click)="openViewer(photo.id)">
             <img [src]="photoService.getImageUrl(photo.filePath)" loading="lazy">
+            <span class="video-badge" *ngIf="videoPhotoIds.has(photo.id)" title="有同步视频">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </span>
             <div class="discover-item-overlay">
                 <div class="discover-item-score">
                     <ng-container *ngIf="sortBy === 'estimatedscore' && photo.predictedScore != null">
@@ -79,3 +93,10 @@
                   [photos]="photos"
                   (close)="closeViewer()">
 </app-photo-viewer>
+
+<app-photo-video-overlay *ngIf="activeAlbumVideoMatches.length > 0"
+                         [matches]="activeAlbumVideoMatches"
+                         [initialFullMode]="true"
+                         [showReject]="false"
+                         (close)="closeAlbumVideo()">
+</app-photo-video-overlay>

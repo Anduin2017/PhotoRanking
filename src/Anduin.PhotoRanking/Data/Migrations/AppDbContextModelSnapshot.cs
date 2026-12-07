@@ -63,6 +63,52 @@ namespace Anduin.PhotoRanking.Data.Migrations
                     b.ToTable("Albums");
                 });
 
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.AlbumVideoLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AlbumId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("AverageSimilarity")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("MatchedPhotoCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalPhotoCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("VideoId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlbumId");
+
+                    b.HasIndex("VideoId");
+
+                    b.HasIndex("AlbumId", "VideoId")
+                        .IsUnique();
+
+                    b.ToTable("AlbumVideoLinks");
+                });
+
             modelBuilder.Entity("Anduin.PhotoRanking.Models.Photo", b =>
                 {
                     b.Property<int>("Id")
@@ -159,6 +205,62 @@ namespace Anduin.PhotoRanking.Data.Migrations
                     b.HasIndex("PredictionUncertainty");
 
                     b.ToTable("Photos");
+                });
+
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.PhotoVideoMatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("ClipEndSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("ClipStartSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("FrameSimilarity")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("IsRejected")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PhotoId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("TimestampSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("VideoId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VideoId");
+
+                    b.HasIndex("PhotoId", "VideoId")
+                        .IsUnique();
+
+                    b.HasIndex("PhotoId", "IsRejected", "Rank");
+
+                    b.ToTable("PhotoVideoMatches");
                 });
 
             modelBuilder.Entity("Anduin.PhotoRanking.Models.PredictionModel", b =>
@@ -283,6 +385,93 @@ namespace Anduin.PhotoRanking.Data.Migrations
                     b.ToTable("SystemStates");
                 });
 
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.Video", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AudioCodec")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Collection")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("DurationSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FrameCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("FrameIntervalSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("IndexedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsBrowserPlayable")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoCodec")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Collection");
+
+                    b.HasIndex("FilePath")
+                        .IsUnique();
+
+                    b.ToTable("Videos");
+                });
+
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.AlbumVideoLink", b =>
+                {
+                    b.HasOne("Anduin.PhotoRanking.Models.Album", "Album")
+                        .WithMany()
+                        .HasForeignKey("AlbumId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Anduin.PhotoRanking.Models.Video", "Video")
+                        .WithMany("AlbumLinks")
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Album");
+
+                    b.Navigation("Video");
+                });
+
             modelBuilder.Entity("Anduin.PhotoRanking.Models.Photo", b =>
                 {
                     b.HasOne("Anduin.PhotoRanking.Models.Album", "Album")
@@ -292,6 +481,25 @@ namespace Anduin.PhotoRanking.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Album");
+                });
+
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.PhotoVideoMatch", b =>
+                {
+                    b.HasOne("Anduin.PhotoRanking.Models.Photo", "Photo")
+                        .WithMany()
+                        .HasForeignKey("PhotoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Anduin.PhotoRanking.Models.Video", "Video")
+                        .WithMany("PhotoMatches")
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Photo");
+
+                    b.Navigation("Video");
                 });
 
             modelBuilder.Entity("Anduin.PhotoRanking.Models.RatingLog", b =>
@@ -313,6 +521,13 @@ namespace Anduin.PhotoRanking.Data.Migrations
             modelBuilder.Entity("Anduin.PhotoRanking.Models.Photo", b =>
                 {
                     b.Navigation("RatingLogs");
+                });
+
+            modelBuilder.Entity("Anduin.PhotoRanking.Models.Video", b =>
+                {
+                    b.Navigation("AlbumLinks");
+
+                    b.Navigation("PhotoMatches");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,0 +1,115 @@
+<div class="video-overlay-root" *ngIf="activeMatch as match" (click)="$event.stopPropagation()">
+  <div class="video-top-bar">
+    <div class="video-title-group">
+      <span class="video-pill-tag">{{ playbackMode === 'clip' ? '片段循环' : '完整视频' }}</span>
+      <span class="video-filename" [title]="match.filePath">{{ match.fileName }}</span>
+      <span class="video-meta" *ngIf="match.width > 0 && match.height > 0">
+        {{ match.width }}×{{ match.height }} · {{ formatTime(effectiveDuration) }}
+      </span>
+      <span class="video-meta" *ngIf="match.confidence > 0">
+        置信度 {{ (match.confidence * 100) | number:'1.0-0' }}%
+      </span>
+    </div>
+
+    <div class="video-top-actions">
+      <div class="candidate-tabs" *ngIf="matches.length > 1">
+        <button type="button"
+                class="video-chip-btn"
+                *ngFor="let item of matches; let i = index"
+                [class.active]="i === selectedIndex"
+                (click)="selectCandidate(i)">
+          候选{{ i + 1 }} · {{ formatTime(item.timestampSeconds) }}
+        </button>
+      </div>
+
+      <button type="button"
+              *ngIf="showReject"
+              class="video-chip-btn danger"
+              [disabled]="rejecting"
+              (click)="onRejectCurrent()"
+              title="标记此视频匹配错误并隐藏">
+        {{ rejecting ? '处理中...' : '匹配有误' }}
+      </button>
+
+      <button type="button" class="video-chip-btn primary" (click)="onClose()">
+        返回看图 (Esc)
+      </button>
+    </div>
+  </div>
+
+  <div class="video-warning-banner" *ngIf="!match.isBrowserPlayable && !playbackError">
+    该视频编码（{{ match.videoCodec || '未知' }}）可能不被当前浏览器原生支持；如无法播放可直接
+    <a [href]="match.streamUrl" [attr.download]="match.fileName" class="video-download-link">下载原文件</a>。
+  </div>
+
+  <div class="video-stage">
+    <video #videoPlayer
+           class="video-element"
+           [class.flipped]="flipped"
+           [src]="match.streamUrl"
+           [poster]="posterUrl || ''"
+           controls
+           playsinline
+           preload="metadata"
+           (loadedmetadata)="onLoadedMetadata()"
+           (timeupdate)="onTimeUpdate()"
+           (error)="onVideoError()">
+    </video>
+
+    <button type="button"
+            class="video-play-prompt"
+            *ngIf="autoplayBlocked && !playbackError"
+            (click)="onManualPlay()">
+      ▶ 点击播放视频
+    </button>
+
+    <div class="video-error-box" *ngIf="playbackError">
+      <p>{{ playbackError }}</p>
+      <a [href]="match.streamUrl" [attr.download]="match.fileName" class="video-chip-btn primary">
+        下载原画 ({{ match.fileName }})
+      </a>
+    </div>
+  </div>
+
+  <div class="video-bottom-bar">
+    <div class="video-timeline" (click)="seekOnTimeline($event)" title="点击跳转到对应时间点">
+      <div class="video-timeline-clip"
+           [style.left.%]="clipStartPercent"
+           [style.width.%]="clipWidthPercent">
+      </div>
+      <div class="video-timeline-anchor"
+           [style.left.%]="anchorPercent"
+           [title]="'匹配时间点 ' + formatTime(match.timestampSeconds)">
+      </div>
+      <div class="video-timeline-playhead" [style.left.%]="playheadPercent"></div>
+    </div>
+
+    <div class="video-controls-row">
+      <div class="video-mode-group">
+        <button type="button"
+                class="video-chip-btn"
+                [class.active]="playbackMode === 'clip'"
+                (click)="setMode('clip')">
+          片段循环 ({{ formatTime(match.clipStartSeconds) }} - {{ formatTime(match.clipEndSeconds) }})
+        </button>
+        <button type="button"
+                class="video-chip-btn"
+                [class.active]="playbackMode === 'full'"
+                (click)="setMode('full')">
+          完整视频
+        </button>
+      </div>
+
+      <div class="video-seek-group">
+        <button type="button" class="video-chip-btn" (click)="seekBy(-15)">-15s</button>
+        <button type="button" class="video-chip-btn" (click)="jumpToMatch()">
+          匹配点 {{ formatTime(match.timestampSeconds) }}
+        </button>
+        <button type="button" class="video-chip-btn" (click)="seekBy(15)">+15s</button>
+        <span class="video-time-readout">
+          {{ formatTime(currentTime) }} / {{ formatTime(effectiveDuration) }}
+        </span>
+      </div>
+    </div>
+  </div>
+</div>

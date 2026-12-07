@@ -211,6 +211,42 @@ Keep `ApiKey` in the deployment's private `.env.prod`; missing configuration lea
 text summaries available and reports speech as unavailable when requested. There
 is no audio database migration or new background generation job.
 
+## Synchronized video matching & clip playback
+
+Photos that were captured alongside synchronized videos can be linked offline via
+`scripts/index_videos.py` and played directly inside the photo viewer with zero
+transcoding via HTTP Range (`206 Partial Content`) streaming:
+
+1. Install Python dependencies (`ffmpeg`/`ffprobe` must be available in `PATH`):
+
+   ```bash
+   python3 -m pip install -r scripts/requirements-video-indexer.txt
+   ```
+
+2. Run the incremental offline indexer against the media root and database (stores
+   dense frame vectors in a separate `video-index.db` and writes lightweight match
+   results to `app.db`):
+
+   ```bash
+   python3 scripts/index_videos.py \
+     --photos-root /photos \
+     --app-db /data/app.db \
+     --index-db /data/video-index.db \
+     --model /app/models/clip-visual.onnx \
+     --interval 5
+   ```
+
+   Re-tuning matching thresholds without re-decoding videos is supported with
+   `--match-only` (and `--dry-run` to preview counts before writing).
+
+3. In the web UI:
+   - Photo grids (Feed, Album, Discover, Similar, Image Search) display a `▶` badge
+     on photos with matched videos, and album headers list linked full videos.
+   - Inside the photo viewer, click **视频 mm:ss** or press `V` to enter video mode,
+     looping `[t - 15s, t + 15s]` around the closest matched frame with one-click
+     switching to full video playback, candidate switching, and a **匹配有误**
+     button whose rejection is preserved across future re-indexing runs.
+
 ## How to contribute
 
 There are many ways to contribute to the project: logging bugs, submitting pull requests, reporting issues, and creating suggestions.

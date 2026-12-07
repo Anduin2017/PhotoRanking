@@ -1,5 +1,6 @@
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { PhotoService, Photo } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 import { RouterModule, ActivatedRoute } from '@angular/router';
@@ -11,9 +12,10 @@ import { RouterModule, ActivatedRoute } from '@angular/router';
   templateUrl: './feed.html',
   styleUrl: './feed.css',
 })
-export class FeedComponent implements OnInit {
+export class FeedComponent implements OnInit, OnDestroy {
   readonly scoreOptions = [0, 1, 2, 3, 4, 5, 6];
   photos: Photo[] = [];
+  videoPhotoIds = new Set<number>();
   isLoading = false;
   hasMore = true;
   pageSize = 20;
@@ -21,6 +23,7 @@ export class FeedComponent implements OnInit {
   private cursorScore: number | undefined;
   private cursorRank: number | undefined;
   private cursorId: number | undefined;
+  private videoClearedSub: Subscription | null = null;
 
   viewerOpen = false;
   initialPhotoId: number | null = null;
@@ -34,12 +37,20 @@ export class FeedComponent implements OnInit {
   constructor(public photoService: PhotoService, private route: ActivatedRoute) { }
 
   ngOnInit() {
+    this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
+      this.videoPhotoIds.delete(photoId);
+    }) ?? null;
+
     this.loadMore();
 
     // Check URL for photo ID
     this.route.queryParams.subscribe(params => {
       // Simple check, robust routing will be implemented later
     });
+  }
+
+  ngOnDestroy() {
+    this.videoClearedSub?.unsubscribe();
   }
 
   loadMore() {
@@ -59,6 +70,7 @@ export class FeedComponent implements OnInit {
           const existingIds = new Set(this.photos.map(p => p.id));
           const uniquePhotos = newPhotos.filter(p => !existingIds.has(p.id));
           this.photos = [...this.photos, ...uniquePhotos];
+          this.loadVideoBadges(uniquePhotos);
 
           const last = newPhotos[newPhotos.length - 1];
           this.cursorScore = last.predictedScore ?? last.estimatedScore ?? undefined;
@@ -74,6 +86,18 @@ export class FeedComponent implements OnInit {
         console.error('Error loading feed', err);
         this.isLoading = false;
       }
+    });
+  }
+
+  private loadVideoBadges(photos: Photo[]) {
+    if (photos.length === 0 || typeof this.photoService.getPhotoVideoBatch !== 'function') return;
+    this.photoService.getPhotoVideoBatch(photos.map(p => p.id)).subscribe({
+      next: res => {
+        for (const id of res.photoIdsWithVideo ?? []) {
+          this.videoPhotoIds.add(id);
+        }
+      },
+      error: () => { /* Ignore badge lookup errors */ }
     });
   }
 

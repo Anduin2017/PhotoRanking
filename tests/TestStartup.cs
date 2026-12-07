@@ -44,6 +44,7 @@ public class TestStartup : IWebStartup
         services.AddScoped<PhotoSummaryService>();
         services.Configure<TtsOptions>(configuration.GetSection(TtsOptions.SectionName));
         services.AddScoped<PhotoSpeechService>();
+        services.AddScoped<VideoMatchService>();
 
         // Controllers and localization
         services.AddControllersWithViews()

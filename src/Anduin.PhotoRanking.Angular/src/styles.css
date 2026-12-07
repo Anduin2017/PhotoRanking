@@ -142,6 +142,100 @@ body {
     cursor: not-allowed;
 }
 
+/* Shared Video Badges & Viewer Video Pill */
+.feed-card-media {
+    position: relative;
+}
+
+.video-badge {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(15, 15, 24, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.video-badge svg {
+    width: 11px;
+    height: 11px;
+    fill: currentColor;
+}
+
+.viewer-video-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 40px;
+    padding: 0 0.85rem;
+    border-radius: 8px;
+    border: 2px solid var(--secondary);
+    background: rgba(30, 160, 240, 0.16);
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.viewer-video-btn:hover {
+    background: var(--gradient-primary);
+    border-color: var(--primary);
+    transform: translateY(-2px);
+}
+
+.album-videos-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-bottom: 1.25rem;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+}
+
+.album-videos-label {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.album-video-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--secondary);
+    background: rgba(30, 160, 240, 0.14);
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.album-video-chip:hover {
+    background: var(--gradient-primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
 /* Responsive */
 @media (max-width: 768px) {
     .navbar {

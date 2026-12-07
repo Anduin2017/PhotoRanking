@@ -8,7 +8,16 @@
         </div>
     </div>
 
-    <aside *ngIf="showSummary" class="summary-panel" aria-label="图片摘要" (click)="$event.stopPropagation()">
+    <app-photo-video-overlay *ngIf="videoMode && videoMatches.length > 0"
+                             [matches]="videoMatches"
+                             [posterUrl]="currentPhoto ? photoService.getImageUrl(currentPhoto.filePath) : null"
+                             [flipped]="flipped"
+                             [rejecting]="rejectingVideoMatch"
+                             (rejectMatch)="onRejectVideoMatch($event)"
+                             (close)="exitVideoMode()">
+    </app-photo-video-overlay>
+
+    <aside *ngIf="showSummary && !videoMode" class="summary-panel" aria-label="图片摘要" (click)="$event.stopPropagation()">
         <div class="summary-rounds summary-toggle" style="font-size:0.7em" *ngIf="summaryResponses.length > 1" aria-label="摘要回答轮次">
             <button type="button" *ngFor="let response of summaryResponses; let i = index"
                 style="background:none;border:0;color:inherit;cursor:pointer" [style.opacity]="summaryIndex === i ? 1 : 0.5"
@@ -24,7 +33,7 @@
         <ng-template #noSummary><p class="summary-empty">此图片尚未摘要</p></ng-template>
     </aside>
 
-    <button class="viewer-close" (click)="onClose()" [class.hidden]="!showInfo">
+    <button class="viewer-close" (click)="onClose()" [class.hidden]="!showInfo || videoMode">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -32,7 +41,7 @@
     </button>
 
     <div class="mini-score-box" 
-         [class.hidden]="showInfo" 
+         [class.hidden]="showInfo || videoMode" 
          [class.rated]="currentPhoto.manualScore != null"
          *ngIf="currentPhoto">
         <ng-container *ngIf="currentPhoto.manualScore != null; else guessTpl">
@@ -41,7 +50,7 @@
         <ng-template #guessTpl>?</ng-template>
     </div>
 
-    <div class="viewer-info" [class.hidden]="!showInfo" *ngIf="currentPhoto" (click)="$event.stopPropagation()">
+    <div class="viewer-info" [class.hidden]="!showInfo || videoMode" *ngIf="currentPhoto" (click)="$event.stopPropagation()">
         <div class="viewer-album-info" (click)="openAlbum()" style="cursor: pointer;">
             <div class="album-info-left">
                 <div class="album-name" *ngIf="currentPhoto.album">
@@ -89,6 +98,17 @@
             </div>
 
             <div class="rating-separator" aria-hidden="true"></div>
+
+            <button type="button"
+                    *ngIf="videoMatches.length > 0"
+                    class="viewer-video-btn"
+                    (click)="enterVideoMode($event)"
+                    title="进入同步视频片段模式 (快捷键 V)">
+                <svg viewBox="0 0 24 24" fill="currentColor" style="width: 16px; height: 16px;">
+                    <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span>视频 {{ formatVideoTime(videoMatches[0].timestampSeconds) }}</span>
+            </button>
 
             <button class="rating-btn" (click)="toggleFlip($event)" [class.active]="flipped" title="镜像翻转">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">

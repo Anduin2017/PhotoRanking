@@ -2,15 +2,16 @@ import { Component, ElementRef, EventEmitter, Input, OnInit, Output, ViewChild, 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { Photo, PhotoService } from '../../services/photo';
+import { Photo, PhotoService, PhotoVideoMatch } from '../../services/photo';
+import { PhotoVideoOverlayComponent } from '../photo-video-overlay/photo-video-overlay';
 import Swiper from 'swiper';
-import { Navigation, Virtual, Zoom } from 'swiper/modules';
+import { Virtual, Zoom } from 'swiper/modules';
 import { Router } from '@angular/router';
 
 @Component({
   selector: 'app-photo-viewer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PhotoVideoOverlayComponent],
   templateUrl: './photo-viewer.html',
   styleUrl: './photo-viewer.css',
 })
@@ -49,6 +50,13 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
   private summaryPauseUntil = 0;
   private summaryPointer: { id: number; y: number; top: number } | null = null;
 
+  // Video matching & playback
+  videoMatches: PhotoVideoMatch[] = [];
+  videoMode = false;
+  rejectingVideoMatch = false;
+  private videoRequest: Subscription | null = null;
+  private slideshowWasPlayingBeforeVideo = false;
+
   swiper: Swiper | null = null;
   currentPhoto: Photo | null = null;
   showInfo = true;
@@ -74,7 +82,7 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
 
   scrollSummary() {
     const element = this.summaryScroller?.nativeElement;
-    if (!element || !this.showSummary || !this.summary || document.hidden ||
+    if (!element || !this.showSummary || !this.summary || document.hidden || this.videoMode ||
         Date.now() < this.summaryPauseUntil || this.summaryPointer ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       this.summaryBottomSince = null;
@@ -135,6 +143,9 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
 
   ngOnDestroy() {
     this.destroyed = true;
+    this.videoRequest?.unsubscribe();
+    this.videoRequest = null;
+    this.closeVideoOverlayInternal(false);
     this.stopSummarySpeech();
     if (this.summaryRefreshTimer) clearInterval(this.summaryRefreshTimer);
     if (this.summaryScrollTimer) clearInterval(this.summaryScrollTimer);
@@ -184,6 +195,7 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
           }
         },
         click: () => {
+          if (this.videoMode) return;
           this.showInfo = !this.showInfo;
           this.cdr.detectChanges();
         }
@@ -202,6 +214,12 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
   updateOverlay(photoId: number) {
     if (!photoId) return;
 
+    this.closeVideoOverlayInternal(false);
+    this.videoRequest?.unsubscribe();
+    this.videoRequest = null;
+    this.videoMatches = [];
+    this.rejectingVideoMatch = false;
+
     this.stopSummarySpeech();
     this.speechText = null;
     this.activePhotoId = photoId;
@@ -214,6 +232,7 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
     this.summaryPauseUntil = Date.now() + 2000;
     if (this.summaryScroller) this.summaryScroller.nativeElement.scrollTop = 0;
     this.refreshSummary();
+    this.loadPhotoVideos(photoId);
     this.guessedScore = null;
     this.photoService.getPhoto(photoId).subscribe(photo => {
       if (this.activePhotoId !== photoId) return;
@@ -224,6 +243,95 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
     });
 
     this.photoService.viewPhoto(photoId).subscribe();
+  }
+
+  private loadPhotoVideos(photoId: number) {
+    if (typeof this.photoService.getPhotoVideos !== 'function') return;
+    this.videoRequest = this.photoService.getPhotoVideos(photoId).subscribe({
+      next: response => {
+        if (this.destroyed || this.activePhotoId !== photoId) return;
+        this.videoMatches = response.matches ?? [];
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        if (this.destroyed || this.activePhotoId !== photoId) return;
+        this.videoMatches = [];
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  enterVideoMode(event?: Event) {
+    if (event) event.stopPropagation();
+    if (this.videoMatches.length === 0) return;
+
+    this.slideshowWasPlayingBeforeVideo = this.isPlaying;
+    if (this.isPlaying) {
+      this.stopSlideshow();
+    }
+    this.stopSummarySpeech();
+    this.videoMode = true;
+    if (this.swiper) {
+      this.swiper.allowTouchMove = false;
+    }
+    this.cdr.detectChanges();
+  }
+
+  exitVideoMode() {
+    this.closeVideoOverlayInternal(true);
+  }
+
+  private closeVideoOverlayInternal(resumeSlideshow: boolean) {
+    const wasOpen = this.videoMode;
+    this.videoMode = false;
+    if (this.swiper) {
+      this.swiper.allowTouchMove = true;
+    }
+    if (wasOpen && resumeSlideshow && this.slideshowWasPlayingBeforeVideo && !this.destroyed) {
+      this.slideshowWasPlayingBeforeVideo = false;
+      this.startSlideshow();
+    } else if (!resumeSlideshow) {
+      this.slideshowWasPlayingBeforeVideo = false;
+    }
+    if (!this.destroyed) {
+      this.cdr.detectChanges();
+    }
+  }
+
+  onRejectVideoMatch(match: PhotoVideoMatch) {
+    if (this.rejectingVideoMatch || !this.activePhotoId || typeof this.photoService.rejectVideoMatch !== 'function') {
+      return;
+    }
+    const targetPhotoId = this.activePhotoId;
+    this.rejectingVideoMatch = true;
+    this.photoService.rejectVideoMatch(match.matchId).subscribe({
+      next: response => {
+        this.rejectingVideoMatch = false;
+        if (this.destroyed || this.activePhotoId !== targetPhotoId) return;
+        this.videoMatches = response.matches ?? [];
+        if (this.videoMatches.length === 0) {
+          this.exitVideoMode();
+        }
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.rejectingVideoMatch = false;
+        if (!this.destroyed) {
+          this.cdr.detectChanges();
+        }
+      }
+    });
+  }
+
+  formatVideoTime(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const mm = minutes.toString().padStart(2, '0');
+    const ss = secs.toString().padStart(2, '0');
+    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
   refreshSummary() {
@@ -273,7 +381,7 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
   private startSummarySpeech() {
     const text = this.summaryResponses.find(r => r.round === 3)?.text;
     const photoId = this.activePhotoId;
-    if (!this.autoReadSummary || this.destroyed || !photoId || !text || this.speechText === text ||
+    if (!this.autoReadSummary || this.destroyed || this.videoMode || !photoId || !text || this.speechText === text ||
         this.summaryResponses[this.summaryIndex]?.round !== 3) return;
     this.stopSummarySpeech();
     this.speechText = text;
@@ -391,6 +499,9 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
   }
 
   onClose() {
+    this.videoRequest?.unsubscribe();
+    this.videoRequest = null;
+    this.closeVideoOverlayInternal(false);
     this.autoReadSummary = false;
     this.stopSummarySpeech();
     this.stopSlideshow();
@@ -493,6 +604,9 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
     }
 
     if (!this.currentPhoto) return;
+    if (this.videoMode) {
+      this.closeVideoOverlayInternal(false);
+    }
 
     this.photoService.ratePhoto(this.currentPhoto.id, score).subscribe({
       next: (updatedPhoto) => {
@@ -608,6 +722,7 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
 
   @HostListener('window:wheel', ['$event'])
   onWheel(event: WheelEvent) {
+    if (this.videoMode) return;
     if (event.target instanceof Element && event.target.closest('.summary-scroller')) return;
     if (this.swiper && this.swiper.zoom) {
       event.preventDefault();
@@ -629,12 +744,33 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
       return;
     }
 
+    if (event.key === 'Escape') {
+      if (this.videoMode) {
+        this.exitVideoMode();
+      } else {
+        this.onClose();
+      }
+      return;
+    }
+
+    if ((event.key === 'v' || event.key === 'V') && this.videoMatches.length > 0) {
+      event.preventDefault();
+      if (this.videoMode) {
+        this.exitVideoMode();
+      } else {
+        this.enterVideoMode();
+      }
+      return;
+    }
+
+    if (this.videoMode && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      return;
+    }
+
     if (event.key === 'ArrowRight') {
       this.swiper?.slideNext();
     } else if (event.key === 'ArrowLeft') {
       this.swiper?.slidePrev();
-    } else if (event.key === 'Escape') {
-      this.onClose();
     } else if (event.key >= '0' && event.key <= '6') {
       this.ratePhoto(parseInt(event.key));
     }

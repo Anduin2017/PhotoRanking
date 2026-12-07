@@ -1,6 +1,12 @@
 <div class="feed-container">
     <div *ngFor="let photo of photos" class="feed-card" [class.feed-card-rated]="photo.manualScore != null">
-        <img [src]="photoService.getImageUrl(photo.filePath)" class="feed-card-image" loading="lazy" (click)="openViewer(photo.id)">
+        <div class="feed-card-media" (click)="openViewer(photo.id)">
+            <img [src]="photoService.getImageUrl(photo.filePath)" class="feed-card-image" loading="lazy">
+            <span class="video-badge" *ngIf="videoPhotoIds.has(photo.id)" title="有同步视频">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <span>视频</span>
+            </span>
+        </div>
         <div class="feed-card-info">
             <div class="feed-card-album">
                 <a class="album-link">
