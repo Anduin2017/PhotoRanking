@@ -237,7 +237,10 @@ transcoding via HTTP Range (`206 Partial Content`) streaming:
    ```
 
    Re-tuning matching thresholds without re-decoding videos is supported with
-   `--match-only` (and `--dry-run` to preview counts before writing).
+   `--match-only` (and `--dry-run` to preview counts before writing). For large
+   libraries, use `--paired-only` to match only albums with declared video
+   collection pairs, and `--shortlist-k` (default `24`) to tune the BLAS
+   coarse-to-fine candidate shortlist.
 
 3. In the web UI:
    - Photo grids (Feed, Album, Discover, Similar, Image Search) display a `▶` badge
