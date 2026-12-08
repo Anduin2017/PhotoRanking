@@ -36,6 +36,56 @@
   font-weight: 700;
 }
 
+.video-tier-pill {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid #38bdf8;
+  background: rgba(30, 160, 240, 0.24);
+  color: #e0f2fe;
+}
+
+.video-tier-pill.tier-blue {
+  border-color: #38bdf8;
+  background: rgba(30, 160, 240, 0.24);
+  color: #e0f2fe;
+}
+
+.video-tier-pill.tier-yellow {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.24);
+  color: #fef3c7;
+}
+
+.video-tier-pill.tier-red {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.24);
+  color: #fee2e2;
+}
+
+.candidate-tier-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+  background: #38bdf8;
+}
+
+.candidate-tier-dot.tier-blue {
+  background: #38bdf8;
+}
+
+.candidate-tier-dot.tier-yellow {
+  background: #f59e0b;
+}
+
+.candidate-tier-dot.tier-red {
+  background: #ef4444;
+}
+
 .video-filename {
   font-weight: 600;
   font-size: 0.98rem;

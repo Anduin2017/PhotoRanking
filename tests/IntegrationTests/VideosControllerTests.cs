@@ -79,10 +79,11 @@ public class VideosControllerTests
         using (var scope = _server!.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.Albums.Add(new Album { AlbumId = albumId, Name = "ModelA", PhotoCount = 2 });
+            db.Albums.Add(new Album { AlbumId = albumId, Name = "ModelA", PhotoCount = 3 });
             db.Photos.AddRange(
                 new Photo { Id = 10, FilePath = $"{albumId}/001.jpg", AlbumId = albumId },
-                new Photo { Id = 11, FilePath = $"{albumId}/002.jpg", AlbumId = albumId });
+                new Photo { Id = 11, FilePath = $"{albumId}/002.jpg", AlbumId = albumId },
+                new Photo { Id = 12, FilePath = $"{albumId}/003.jpg", AlbumId = albumId });
             db.Videos.AddRange(
                 new Video
                 {
@@ -157,33 +158,56 @@ public class VideosControllerTests
                     FrameSimilarity = 0.78,
                     Confidence = 0.72,
                     Source = "auto"
+                },
+                new PhotoVideoMatch
+                {
+                    Id = 102,
+                    PhotoId = 12,
+                    VideoId = 2,
+                    Rank = 1,
+                    TimestampSeconds = 15,
+                    ClipStartSeconds = 0,
+                    ClipEndSeconds = 30,
+                    FrameSimilarity = 0.65,
+                    Confidence = 0.48,
+                    Source = "auto"
                 });
             await db.SaveChangesAsync();
         }
 
-        // Single photo matches
+        // Single photo matches (Rank 1 = blue, Rank 2 = yellow)
         var singleRes = await _http.GetAsync("/api/videos/photos/10");
         Assert.AreEqual(HttpStatusCode.OK, singleRes.StatusCode);
         var singleJson = JObject.Parse(await singleRes.Content.ReadAsStringAsync());
         Assert.IsTrue(singleJson["hasVideo"]!.Value<bool>());
         Assert.AreEqual(2, singleJson["matches"]!.Count());
         Assert.AreEqual(100, singleJson["matches"]![0]!["matchId"]!.Value<int>());
+        Assert.AreEqual("blue", singleJson["matches"]![0]!["matchTier"]!.Value<string>());
+        Assert.AreEqual("yellow", singleJson["matches"]![1]!["matchTier"]!.Value<string>());
         Assert.AreEqual("/api/videos/1/stream", singleJson["matches"]![0]!["streamUrl"]!.Value<string>());
+
+        // Weak match photo -> red
+        var weakRes = await _http.GetAsync("/api/videos/photos/12");
+        Assert.AreEqual(HttpStatusCode.OK, weakRes.StatusCode);
+        var weakJson = JObject.Parse(await weakRes.Content.ReadAsStringAsync());
+        Assert.AreEqual("red", weakJson["matches"]![0]!["matchTier"]!.Value<string>());
 
         // Nonexistent photo -> 404
         var missingPhotoRes = await _http.GetAsync("/api/videos/photos/9999");
         Assert.AreEqual(HttpStatusCode.NotFound, missingPhotoRes.StatusCode);
 
-        // Batch endpoint
+        // Batch endpoint returns both photoIdsWithVideo and photoVideoTiers
         var batchBody = new StringContent(
-            JsonConvert.SerializeObject(new { photoIds = new[] { 10, 11, 10 } }),
+            JsonConvert.SerializeObject(new { photoIds = new[] { 10, 11, 12, 10 } }),
             Encoding.UTF8,
             "application/json");
         var batchRes = await _http.PostAsync("/api/videos/photos/batch", batchBody);
         Assert.AreEqual(HttpStatusCode.OK, batchRes.StatusCode);
         var batchJson = JObject.Parse(await batchRes.Content.ReadAsStringAsync());
-        var ids = batchJson["photoIdsWithVideo"]!.Select(x => x.Value<int>()).ToList();
-        CollectionAssert.AreEqual(new[] { 10 }, ids);
+        var ids = batchJson["photoIdsWithVideo"]!.Select(x => x.Value<int>()).OrderBy(x => x).ToList();
+        CollectionAssert.AreEqual(new[] { 10, 12 }, ids);
+        Assert.AreEqual("blue", batchJson["photoVideoTiers"]!["10"]!.Value<string>());
+        Assert.AreEqual("red", batchJson["photoVideoTiers"]!["12"]!.Value<string>());
 
         // Batch limit enforcement
         var tooManyBody = new StringContent(
@@ -193,22 +217,32 @@ public class VideosControllerTests
         var tooManyRes = await _http.PostAsync("/api/videos/photos/batch", tooManyBody);
         Assert.AreEqual(HttpStatusCode.BadRequest, tooManyRes.StatusCode);
 
-        // Album linked videos (excludes rejected)
+        // Album linked videos (excludes rejected, includes matchTier)
         var albumRes = await _http.GetAsync($"/api/videos/albums/{Uri.EscapeDataString(albumId)}");
         Assert.AreEqual(HttpStatusCode.OK, albumRes.StatusCode);
         var albumJson = JArray.Parse(await albumRes.Content.ReadAsStringAsync());
         Assert.AreEqual(1, albumJson.Count);
         Assert.AreEqual("ModelA_Main.mp4", albumJson[0]["fileName"]!.Value<string>());
+        Assert.AreEqual("blue", albumJson[0]["matchTier"]!.Value<string>());
 
-        // Reject rank 1 match -> rank 2 remains
+        // Reject rank 1 (blue) match -> rank 2 (yellow) becomes primary in both single and batch APIs!
         var reject1 = await _http.PostAsync("/api/videos/matches/100/reject", null);
         Assert.AreEqual(HttpStatusCode.OK, reject1.StatusCode);
         var afterReject1 = JObject.Parse(await reject1.Content.ReadAsStringAsync());
         Assert.IsTrue(afterReject1["hasVideo"]!.Value<bool>());
         Assert.AreEqual(1, afterReject1["matches"]!.Count());
         Assert.AreEqual(101, afterReject1["matches"]![0]!["matchId"]!.Value<int>());
+        Assert.AreEqual("yellow", afterReject1["matches"]![0]!["matchTier"]!.Value<string>());
 
-        // Reject rank 2 match -> photo now has no video in both single and batch APIs
+        var batchMidBody = new StringContent(
+            JsonConvert.SerializeObject(new { photoIds = new[] { 10 } }),
+            Encoding.UTF8,
+            "application/json");
+        var batchMidRes = await _http.PostAsync("/api/videos/photos/batch", batchMidBody);
+        var batchMidJson = JObject.Parse(await batchMidRes.Content.ReadAsStringAsync());
+        Assert.AreEqual("yellow", batchMidJson["photoVideoTiers"]!["10"]!.Value<string>());
+
+        // Reject rank 2 match -> photo 10 now has no video in both single and batch APIs
         var reject2 = await _http.PostAsync("/api/videos/matches/101/reject", null);
         Assert.AreEqual(HttpStatusCode.OK, reject2.StatusCode);
         var afterReject2 = JObject.Parse(await reject2.Content.ReadAsStringAsync());

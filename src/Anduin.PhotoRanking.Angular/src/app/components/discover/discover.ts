@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { Photo, PhotoService } from '../../services/photo';
+import { Photo, PhotoService, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 
 @Component({
@@ -16,6 +16,7 @@ import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 export class DiscoverComponent implements OnInit, OnDestroy {
   photos: Photo[] = [];
   videoPhotoIds = new Set<number>();
+  videoPhotoTiers = new Map<number, VideoMatchTier>();
   page = 1;
   isLoading = false;
   hasMore = true;
@@ -31,6 +32,7 @@ export class DiscoverComponent implements OnInit, OnDestroy {
   loadingSortBy: string | null = null; // Track which sortBy is currently being loaded
   loadingShuffleSeed: number | null = null;
   private videoClearedSub: Subscription | null = null;
+  private videoTierChangedSub: Subscription | null = null;
 
   viewerOpen = false;
   initialPhotoId: number | null = null;
@@ -40,9 +42,20 @@ export class DiscoverComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
       this.videoPhotoIds.delete(photoId);
+      this.videoPhotoTiers.delete(photoId);
     }) ?? null;
 
-    this.route.params.subscribe(params => { // Use query params or route params for mode? Old app used hash route #discover/waiting
+    this.videoTierChangedSub = this.photoService.photoVideoTierChanged$?.subscribe(({ photoId, tier }) => {
+      if (tier === null) {
+        this.videoPhotoIds.delete(photoId);
+        this.videoPhotoTiers.delete(photoId);
+      } else {
+        this.videoPhotoIds.add(photoId);
+        this.videoPhotoTiers.set(photoId, tier);
+      }
+    }) ?? null;
+
+    this.route.params.subscribe(() => { // Use query params or route params for mode? Old app used hash route #discover/waiting
       // We will move mode to route param in app.routes
     });
 
@@ -52,6 +65,15 @@ export class DiscoverComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.videoClearedSub?.unsubscribe();
+    this.videoTierChangedSub?.unsubscribe();
+  }
+
+  getVideoBadgeTier(photoId: number): VideoMatchTier {
+    return this.videoPhotoTiers.get(photoId) ?? 'blue';
+  }
+
+  getVideoBadgeTitle(photoId: number): string {
+    return `有同步视频（${videoMatchTierLabel(this.getVideoBadgeTier(photoId))}）`;
   }
 
   setMode(mode: string) {
@@ -81,6 +103,7 @@ export class DiscoverComponent implements OnInit, OnDestroy {
   private resetAndLoad() {
     this.photos = [];
     this.videoPhotoIds.clear();
+    this.videoPhotoTiers.clear();
     this.page = 1;
     this.hasMore = true;
     this.isLoading = false; // Reset loading state to allow immediate new request
@@ -157,6 +180,8 @@ export class DiscoverComponent implements OnInit, OnDestroy {
       next: res => {
         for (const id of res.photoIdsWithVideo ?? []) {
           this.videoPhotoIds.add(id);
+          const rawTier = res.photoVideoTiers?.[String(id)];
+          this.videoPhotoTiers.set(id, resolveVideoMatchTier(rawTier));
         }
       },
       error: () => { /* Ignore badge lookup errors */ }

@@ -102,8 +102,9 @@
             <button type="button"
                     *ngIf="videoMatches.length > 0"
                     class="viewer-video-btn"
+                    [ngClass]="'tier-' + primaryVideoTier"
                     (click)="enterVideoMode($event)"
-                    title="进入同步视频片段模式 (快捷键 V)">
+                    [title]="primaryVideoButtonTitle">
                 <svg viewBox="0 0 24 24" fill="currentColor" style="width: 16px; height: 16px;">
                     <path d="M8 5v14l11-7z"/>
                 </svg>

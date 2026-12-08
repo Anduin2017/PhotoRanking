@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { Album, AlbumVideoLink, Photo, PhotoService, PhotoVideoMatch } from '../../services/photo';
+import { Album, AlbumVideoLink, Photo, PhotoService, PhotoVideoMatch, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 import { PhotoVideoOverlayComponent } from '../photo-video-overlay/photo-video-overlay';
 
@@ -19,6 +19,7 @@ export class AlbumComponent implements OnInit, OnDestroy {
   album: Album | null = null;
   photos: Photo[] = [];
   videoPhotoIds = new Set<number>();
+  videoPhotoTiers = new Map<number, VideoMatchTier>();
   albumVideos: AlbumVideoLink[] = [];
   activeAlbumVideoMatches: PhotoVideoMatch[] = [];
   isLoading = true;
@@ -28,12 +29,24 @@ export class AlbumComponent implements OnInit, OnDestroy {
   initialPhotoId: number | null = null;
   dedupSimilarity: number = 93;
   private videoClearedSub: Subscription | null = null;
+  private videoTierChangedSub: Subscription | null = null;
 
   constructor(private route: ActivatedRoute, public photoService: PhotoService, private router: Router) { }
 
   ngOnInit() {
     this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
       this.videoPhotoIds.delete(photoId);
+      this.videoPhotoTiers.delete(photoId);
+    }) ?? null;
+
+    this.videoTierChangedSub = this.photoService.photoVideoTierChanged$?.subscribe(({ photoId, tier }) => {
+      if (tier === null) {
+        this.videoPhotoIds.delete(photoId);
+        this.videoPhotoTiers.delete(photoId);
+      } else {
+        this.videoPhotoIds.add(photoId);
+        this.videoPhotoTiers.set(photoId, tier);
+      }
     }) ?? null;
 
     this.route.params.subscribe(params => {
@@ -46,11 +59,29 @@ export class AlbumComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.videoClearedSub?.unsubscribe();
+    this.videoTierChangedSub?.unsubscribe();
+  }
+
+  getVideoBadgeTier(photoId: number): VideoMatchTier {
+    return this.videoPhotoTiers.get(photoId) ?? 'blue';
+  }
+
+  getVideoBadgeTitle(photoId: number): string {
+    return `有同步视频（${videoMatchTierLabel(this.getVideoBadgeTier(photoId))}）`;
+  }
+
+  getAlbumLinkTier(link: AlbumVideoLink): VideoMatchTier {
+    return resolveVideoMatchTier(link.matchTier, link.confidence);
+  }
+
+  getAlbumLinkTitle(link: AlbumVideoLink): string {
+    return `${videoMatchTierLabel(this.getAlbumLinkTier(link))} · ${link.filePath}`;
   }
 
   loadAlbum(id: string) {
     this.isLoading = true;
     this.videoPhotoIds.clear();
+    this.videoPhotoTiers.clear();
     this.albumVideos = [];
     this.photoService.getAlbum(id, this.sortBy).subscribe({
       next: (details) => {
@@ -73,6 +104,8 @@ export class AlbumComponent implements OnInit, OnDestroy {
       next: res => {
         for (const id of res.photoIdsWithVideo ?? []) {
           this.videoPhotoIds.add(id);
+          const rawTier = res.photoVideoTiers?.[String(id)];
+          this.videoPhotoTiers.set(id, resolveVideoMatchTier(rawTier));
         }
       },
       error: () => { /* Ignore badge lookup errors */ }
@@ -107,6 +140,7 @@ export class AlbumComponent implements OnInit, OnDestroy {
       clipEndSeconds: Math.min(30, link.durationSeconds || 30),
       frameSimilarity: link.averageSimilarity,
       confidence: link.confidence,
+      matchTier: this.getAlbumLinkTier(link),
       source: link.source,
       streamUrl: link.streamUrl,
     }];

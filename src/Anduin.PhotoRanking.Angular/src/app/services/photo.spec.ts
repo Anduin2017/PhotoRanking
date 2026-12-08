@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { PhotoService, SpeechJob } from './photo';
+import { PhotoService, SpeechJob, VideoMatchTier } from './photo';
 
 describe('PhotoService', () => {
   let service: PhotoService;
@@ -74,23 +74,64 @@ describe('PhotoService', () => {
     http.expectNone(base);
   });
 
-  it('chunks batch video badge requests and notifies when a photo loses its last match', () => {
+  it('chunks batch video badge requests, merges tiers, and emits tier fallback & clear events on rejection', () => {
     const ids = Array.from({ length: 205 }, (_, i) => i + 1);
     let merged: number[] = [];
-    service.getPhotoVideoBatch(ids).subscribe(res => (merged = res.photoIdsWithVideo));
+    let mergedTiers: { [photoId: string]: VideoMatchTier } | undefined;
+    service.getPhotoVideoBatch(ids).subscribe(res => {
+      merged = res.photoIdsWithVideo;
+      mergedTiers = res.photoVideoTiers;
+    });
 
     const reqs = http.match('/api/videos/photos/batch');
     expect(reqs).toHaveLength(2);
     expect(reqs[0].request.body.photoIds).toHaveLength(200);
     expect(reqs[1].request.body.photoIds).toHaveLength(5);
-    reqs[0].flush({ photoIdsWithVideo: [1, 42] });
-    reqs[1].flush({ photoIdsWithVideo: [204] });
+    reqs[0].flush({ photoIdsWithVideo: [1, 42], photoVideoTiers: { '1': 'blue', '42': 'yellow' } });
+    reqs[1].flush({ photoIdsWithVideo: [204], photoVideoTiers: { '204': 'red' } });
     expect(merged).toEqual([1, 42, 204]);
+    expect(mergedTiers).toEqual({ '1': 'blue', '42': 'yellow', '204': 'red' });
 
     const cleared: number[] = [];
+    const tierChanges: Array<{ photoId: number; tier: VideoMatchTier | null }> = [];
     service.photoVideoCleared$.subscribe(id => cleared.push(id));
+    service.photoVideoTierChanged$.subscribe(ev => tierChanges.push(ev));
+
+    // Reject Rank 1 (blue) when Rank 2 (yellow) remains
+    service.rejectVideoMatch(8).subscribe();
+    http.expectOne('/api/videos/matches/8/reject').flush({
+      photoId: 42,
+      hasVideo: true,
+      matches: [{
+        matchId: 9,
+        videoId: 2,
+        fileName: 'fallback.mp4',
+        filePath: 'girls/Videos/fallback.mp4',
+        durationSeconds: 60,
+        width: 1920,
+        height: 1080,
+        isBrowserPlayable: true,
+        rank: 2,
+        timestampSeconds: 12,
+        clipStartSeconds: 0,
+        clipEndSeconds: 27,
+        frameSimilarity: 0.71,
+        confidence: 0.72,
+        matchTier: 'yellow',
+        source: 'auto',
+        streamUrl: '/api/videos/2/stream',
+      }]
+    });
+    expect(cleared).toEqual([]);
+    expect(tierChanges).toEqual([{ photoId: 42, tier: 'yellow' }]);
+
+    // Reject last remaining match -> clears completely
     service.rejectVideoMatch(9).subscribe();
     http.expectOne('/api/videos/matches/9/reject').flush({ photoId: 42, hasVideo: false, matches: [] });
     expect(cleared).toEqual([42]);
+    expect(tierChanges).toEqual([
+      { photoId: 42, tier: 'yellow' },
+      { photoId: 42, tier: null },
+    ]);
   });
 });

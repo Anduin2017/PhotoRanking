@@ -49,7 +49,10 @@
     <div class="discover-photos-grid" *ngIf="!isLoading && photos.length > 0">
         <div *ngFor="let photo of photos" class="discover-item" (click)="openViewer(photo.id)">
             <img [src]="photoService.getImageUrl(photo.filePath)" loading="lazy" />
-            <span class="video-badge" *ngIf="videoPhotoIds.has(photo.id)" title="有同步视频">
+            <span class="video-badge"
+                  *ngIf="videoPhotoIds.has(photo.id)"
+                  [ngClass]="'tier-' + getVideoBadgeTier(photo.id)"
+                  [title]="getVideoBadgeTitle(photo.id)">
                 <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </span>
             <div class="discover-item-overlay">

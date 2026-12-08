@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { Photo, PhotoService } from '../../services/photo';
+import { Photo, PhotoService, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 
 @Component({
@@ -14,6 +14,7 @@ import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 export class SearchComponent implements OnInit, OnDestroy {
   photos: Photo[] = [];
   videoPhotoIds = new Set<number>();
+  videoPhotoTiers = new Map<number, VideoMatchTier>();
 
   queryImageUrl: string | null = null;
   isLoading = false;
@@ -25,18 +26,39 @@ export class SearchComponent implements OnInit, OnDestroy {
 
   private objectUrl: string | null = null;
   private videoClearedSub: Subscription | null = null;
+  private videoTierChangedSub: Subscription | null = null;
 
   constructor(public photoService: PhotoService) { }
 
   ngOnInit() {
     this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
       this.videoPhotoIds.delete(photoId);
+      this.videoPhotoTiers.delete(photoId);
+    }) ?? null;
+
+    this.videoTierChangedSub = this.photoService.photoVideoTierChanged$?.subscribe(({ photoId, tier }) => {
+      if (tier === null) {
+        this.videoPhotoIds.delete(photoId);
+        this.videoPhotoTiers.delete(photoId);
+      } else {
+        this.videoPhotoIds.add(photoId);
+        this.videoPhotoTiers.set(photoId, tier);
+      }
     }) ?? null;
   }
 
   ngOnDestroy() {
     this.videoClearedSub?.unsubscribe();
+    this.videoTierChangedSub?.unsubscribe();
     this.revokeObjectUrl();
+  }
+
+  getVideoBadgeTier(photoId: number): VideoMatchTier {
+    return this.videoPhotoTiers.get(photoId) ?? 'blue';
+  }
+
+  getVideoBadgeTitle(photoId: number): string {
+    return `有同步视频（${videoMatchTierLabel(this.getVideoBadgeTier(photoId))}）`;
   }
 
   private revokeObjectUrl() {
@@ -89,6 +111,7 @@ export class SearchComponent implements OnInit, OnDestroy {
     this.hasSearched = true;
     this.photos = [];
     this.videoPhotoIds.clear();
+    this.videoPhotoTiers.clear();
 
     this.photoService.searchByImage(file).subscribe({
       next: (results) => {
@@ -109,6 +132,8 @@ export class SearchComponent implements OnInit, OnDestroy {
       next: res => {
         for (const id of res.photoIdsWithVideo ?? []) {
           this.videoPhotoIds.add(id);
+          const rawTier = res.photoVideoTiers?.[String(id)];
+          this.videoPhotoTiers.set(id, resolveVideoMatchTier(rawTier));
         }
       },
       error: () => { /* Ignore badge lookup errors */ }
