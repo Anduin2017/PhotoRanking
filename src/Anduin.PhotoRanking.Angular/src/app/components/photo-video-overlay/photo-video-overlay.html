@@ -2,6 +2,7 @@
   <div class="video-top-bar">
     <div class="video-title-group">
       <span class="video-pill-tag">{{ playbackMode === 'clip' ? '片段循环' : '完整视频' }}</span>
+      <span class="video-tier-pill" [ngClass]="'tier-' + matchTier(match)">{{ matchTierText(match) }}</span>
       <span class="video-filename" [title]="match.filePath">{{ match.fileName }}</span>
       <span class="video-meta" *ngIf="match.width > 0 && match.height > 0">
         {{ match.width }}×{{ match.height }} · {{ formatTime(effectiveDuration) }}
@@ -17,7 +18,9 @@
                 class="video-chip-btn"
                 *ngFor="let item of matches; let i = index"
                 [class.active]="i === selectedIndex"
+                [title]="matchTierText(item)"
                 (click)="selectCandidate(i)">
+          <span class="candidate-tier-dot" [ngClass]="'tier-' + matchTier(item)"></span>
           候选{{ i + 1 }} · {{ formatTime(item.timestampSeconds) }}
         </button>
       </div>

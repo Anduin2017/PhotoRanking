@@ -2,6 +2,29 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { EMPTY, forkJoin, Observable, expand, map, of, retry, Subject, switchMap, takeWhile, tap, throwError, timer } from 'rxjs';
 
+export type VideoMatchTier = 'blue' | 'yellow' | 'red';
+
+export function resolveVideoMatchTier(tier?: string | null, confidence?: number | null): VideoMatchTier {
+  if (tier === 'blue' || tier === 'yellow' || tier === 'red') {
+    return tier;
+  }
+  const c = confidence ?? 0.8;
+  if (c >= 0.8) return 'blue';
+  if (c >= 0.6) return 'yellow';
+  return 'red';
+}
+
+export function videoMatchTierLabel(tier: VideoMatchTier): string {
+  switch (tier) {
+    case 'blue':
+      return '完美匹配';
+    case 'yellow':
+      return '不太完美匹配';
+    case 'red':
+      return '匹配非常差';
+  }
+}
+
 export interface SpeechJob {
   id: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'expired';
@@ -78,6 +101,7 @@ export interface PhotoVideoMatch {
   clipEndSeconds: number;
   frameSimilarity: number;
   confidence: number;
+  matchTier?: VideoMatchTier;
   source: string;
   streamUrl: string;
 }
@@ -90,6 +114,7 @@ export interface PhotoVideosResponse {
 
 export interface PhotoVideoBatchResponse {
   photoIdsWithVideo: number[];
+  photoVideoTiers?: { [photoId: string]: VideoMatchTier };
 }
 
 export interface AlbumVideoLink {
@@ -103,6 +128,7 @@ export interface AlbumVideoLink {
   height: number;
   isBrowserPlayable: boolean;
   confidence: number;
+  matchTier?: VideoMatchTier;
   matchedPhotoCount: number;
   totalPhotoCount: number;
   averageSimilarity: number;
@@ -179,6 +205,7 @@ export class PhotoService {
 
   public ratingChanged$ = new Subject<void>();
   public photoVideoCleared$ = new Subject<number>();
+  public photoVideoTierChanged$ = new Subject<{ photoId: number; tier: VideoMatchTier | null }>();
 
   constructor(private http: HttpClient) { }
 
@@ -226,7 +253,7 @@ export class PhotoService {
   getPhotoVideoBatch(photoIds: number[]): Observable<PhotoVideoBatchResponse> {
     const unique = Array.from(new Set(photoIds.filter(id => id > 0)));
     if (unique.length === 0) {
-      return of({ photoIdsWithVideo: [] });
+      return of({ photoIdsWithVideo: [], photoVideoTiers: {} });
     }
     const chunkSize = 200;
     if (unique.length <= chunkSize) {
@@ -241,9 +268,20 @@ export class PhotoService {
       );
     }
     return forkJoin(requests).pipe(
-      map(responses => ({
-        photoIdsWithVideo: Array.from(new Set(responses.flatMap(r => r.photoIdsWithVideo)))
-      }))
+      map(responses => {
+        const mergedTiers: { [photoId: string]: VideoMatchTier } = {};
+        for (const res of responses) {
+          if (res.photoVideoTiers) {
+            for (const [key, value] of Object.entries(res.photoVideoTiers)) {
+              mergedTiers[key] = resolveVideoMatchTier(value);
+            }
+          }
+        }
+        return {
+          photoIdsWithVideo: Array.from(new Set(responses.flatMap(r => r.photoIdsWithVideo))),
+          photoVideoTiers: mergedTiers,
+        };
+      })
     );
   }
 
@@ -254,8 +292,15 @@ export class PhotoService {
   rejectVideoMatch(matchId: number): Observable<PhotoVideosResponse> {
     return this.http.post<PhotoVideosResponse>(`${this.apiBase}/videos/matches/${matchId}/reject`, {}).pipe(
       tap(response => {
-        if (!response.hasVideo) {
+        if (!response.hasVideo || !response.matches?.length) {
           this.photoVideoCleared$.next(response.photoId);
+          this.photoVideoTierChanged$.next({ photoId: response.photoId, tier: null });
+        } else {
+          const primary = response.matches[0];
+          this.photoVideoTierChanged$.next({
+            photoId: response.photoId,
+            tier: resolveVideoMatchTier(primary.matchTier, primary.confidence),
+          });
         }
       })
     );

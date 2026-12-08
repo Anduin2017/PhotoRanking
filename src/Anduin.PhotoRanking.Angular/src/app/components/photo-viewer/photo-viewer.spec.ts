@@ -188,8 +188,17 @@ describe('PhotoViewerComponent', () => {
     buttons[2].click(); expect(component.summary).toBe('first');
   });
 
-  it('loads matched videos, toggles via V and Escape, and ignores stale video responses', () => {
-    const sampleMatch: PhotoVideoMatch = {
+  it('renders blue/yellow/red video button tiers and updates or hides when matches change', () => {
+    const samplePhoto: Photo = {
+      id: 2,
+      filePath: 'photo.jpg',
+      albumId: 'album',
+      viewCount: 0,
+      createdAt: '2026-08-27T00:00:00Z'
+    };
+    vi.spyOn(photoServiceMock, 'getPhoto').mockReturnValue(of(samplePhoto));
+
+    const blueMatch: PhotoVideoMatch = {
       matchId: 7,
       videoId: 3,
       fileName: 'clip.mp4',
@@ -203,10 +212,28 @@ describe('PhotoViewerComponent', () => {
       clipStartSeconds: 30,
       clipEndSeconds: 60,
       frameSimilarity: 0.87,
-      confidence: 0.84,
+      confidence: 0.86,
+      matchTier: 'blue',
       source: 'auto',
       streamUrl: '/api/videos/3/stream',
     };
+    const yellowMatch: PhotoVideoMatch = {
+      ...blueMatch,
+      matchId: 8,
+      videoId: 4,
+      rank: 2,
+      confidence: 0.71,
+      matchTier: 'yellow',
+    };
+    const redMatch: PhotoVideoMatch = {
+      ...blueMatch,
+      matchId: 9,
+      videoId: 5,
+      rank: 2,
+      confidence: 0.48,
+      matchTier: undefined, // tests confidence fallback (< 0.60 -> red)
+    };
+
     const oldRes = new Subject<PhotoVideosResponse>();
     const newRes = new Subject<PhotoVideosResponse>();
     vi.spyOn(photoServiceMock, 'getPhotoVideos')
@@ -215,10 +242,15 @@ describe('PhotoViewerComponent', () => {
 
     component.updateOverlay(1);
     component.updateOverlay(2);
-    newRes.next({ photoId: 2, hasVideo: true, matches: [sampleMatch] });
-    oldRes.next({ photoId: 1, hasVideo: true, matches: [{ ...sampleMatch, matchId: 99 }] });
+    newRes.next({ photoId: 2, hasVideo: true, matches: [blueMatch, yellowMatch] });
+    oldRes.next({ photoId: 1, hasVideo: true, matches: [{ ...blueMatch, matchId: 99 }] });
+    fixture.detectChanges();
 
-    expect(component.videoMatches.map(m => m.matchId)).toEqual([7]);
+    expect(component.videoMatches.map(m => m.matchId)).toEqual([7, 8]);
+    let btn: HTMLButtonElement | null = fixture.nativeElement.querySelector('.viewer-video-btn');
+    expect(btn).toBeTruthy();
+    expect(btn!.classList.contains('tier-blue')).toBe(true);
+    expect(btn!.title).toContain('完美匹配');
 
     let closedViewer = false;
     component.close.subscribe(() => (closedViewer = true));
@@ -239,15 +271,34 @@ describe('PhotoViewerComponent', () => {
     expect(closedViewer).toBe(false);
     expect(component.swiper!.allowTouchMove).toBe(true);
 
-    // Rejecting last match exits video mode and clears matches
+    // Rejecting blue match falls back to yellow button
+    vi.spyOn(photoServiceMock, 'rejectVideoMatch').mockReturnValueOnce(
+      of({ photoId: 2, hasVideo: true, matches: [yellowMatch] })
+    );
+    component.onRejectVideoMatch(blueMatch);
+    fixture.detectChanges();
+    btn = fixture.nativeElement.querySelector('.viewer-video-btn');
+    expect(btn!.classList.contains('tier-yellow')).toBe(true);
+    expect(btn!.title).toContain('不太完美匹配');
+
+    // Switching to red match renders red button
+    component.videoMatches = [redMatch];
+    fixture.detectChanges();
+    btn = fixture.nativeElement.querySelector('.viewer-video-btn');
+    expect(btn!.classList.contains('tier-red')).toBe(true);
+    expect(btn!.title).toContain('匹配非常差');
+
+    // Rejecting last match exits video mode and removes button completely
     vi.spyOn(photoServiceMock, 'rejectVideoMatch').mockReturnValueOnce(
       of({ photoId: 2, hasVideo: false, matches: [] })
     );
     component.enterVideoMode();
     expect(component.videoMode).toBe(true);
-    component.onRejectVideoMatch(sampleMatch);
+    component.onRejectVideoMatch(redMatch);
+    fixture.detectChanges();
     expect(component.videoMatches).toEqual([]);
     expect(component.videoMode).toBe(false);
+    expect(fixture.nativeElement.querySelector('.viewer-video-btn')).toBeNull();
     component.swiper = null;
   });
 

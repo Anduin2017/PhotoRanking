@@ -236,15 +236,23 @@ transcoding via HTTP Range (`206 Partial Content`) streaming:
      --interval 5
    ```
 
-   Re-tuning matching thresholds without re-decoding videos is supported with
-   `--match-only` (and `--dry-run` to preview counts before writing). For large
-   libraries, use `--paired-only` to match only albums with declared video
-   collection pairs, and `--shortlist-k` (default `24`) to tune the BLAS
-   coarse-to-fine candidate shortlist.
+   Matching uses a calibrated two-stage mean-vector algorithm: each video is first
+   represented by the L2-normalized mean vector of its keyframes (plus 3-minute
+   sliding-window segment means, collection modality-centering to strip shared
+   domain bias, model/date stem affinity, and automatic `.mp4`/`.avi` duplicate
+   deduplication) to select at most `--max-candidates` (default `2`) candidate
+   videos, and keyframes are then searched strictly inside those `<= 2` videos.
+   Matches are classified into four confidence bands (`Blue [0.80, 0.99]`,
+   `Yellow [0.60, 0.79]`, `Red [0.40, 0.59]`, and omitted/hidden below Red).
+   Re-tuning thresholds (`--album-min-avg-sim`, `--min-centered-sim`,
+   `--min-similarity`, `--blue-only`) without re-decoding videos is supported via
+   `--match-only` (and `--dry-run` to preview counts).
 
 3. In the web UI:
-   - Photo grids (Feed, Album, Discover, Similar, Image Search) display a `▶` badge
-     on photos with matched videos, and album headers list linked full videos.
+   - Photo grids (Feed, Album, Discover, Similar, Image Search) and the photo viewer's
+     **视频 mm:ss** button are color-coded by match quality: **蓝色 (`blue`, 完美匹配)**,
+     **黄色 (`yellow`, 不太完美匹配)**, **红色 (`red`, 匹配非常差)**, and **hidden** when
+     no candidate meets the minimum gate.
    - Inside the photo viewer, click **视频 mm:ss** or press `V` to enter video mode,
      looping `[t - 15s, t + 15s]` around the closest matched frame with one-click
      switching to full video playback, candidate switching, and a **匹配有误**
@@ -255,5 +263,3 @@ transcoding via HTTP Range (`206 Partial Content`) streaming:
 There are many ways to contribute to the project: logging bugs, submitting pull requests, reporting issues, and creating suggestions.
 
 Even if you with push rights on the repository, you should create a personal fork and create feature branches there when you need them. This keeps the main repository clean and your workflow cruft out of sight.
-
-We're also interested in your feedback on the future of this project. You can submit a suggestion or feature request through the issue tracker. To make this process more effective, we're asking that these include more information to help define them more clearly.

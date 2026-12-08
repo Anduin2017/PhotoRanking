@@ -11,7 +11,10 @@
     <div class="target-photo-container" *ngIf="targetPhoto" (click)="openViewer(targetPhoto.id)">
         <div class="target-photo-card">
             <div class="target-photo-badge">Target</div>
-            <span class="video-badge" *ngIf="videoPhotoIds.has(targetPhoto.id)" title="有同步视频">
+            <span class="video-badge"
+                  *ngIf="videoPhotoIds.has(targetPhoto.id)"
+                  [ngClass]="'tier-' + getVideoBadgeTier(targetPhoto.id)"
+                  [title]="getVideoBadgeTitle(targetPhoto.id)">
                 <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </span>
             <img [src]="photoService.getImageUrl(targetPhoto.filePath)" class="target-photo-img">
@@ -26,7 +29,10 @@
     <div class="discover-photos-grid" *ngIf="!isLoading">
         <div *ngFor="let photo of photos" class="discover-item" (click)="openViewer(photo.id)">
             <img [src]="photoService.getImageUrl(photo.filePath)" loading="lazy">
-            <span class="video-badge" *ngIf="videoPhotoIds.has(photo.id)" title="有同步视频">
+            <span class="video-badge"
+                  *ngIf="videoPhotoIds.has(photo.id)"
+                  [ngClass]="'tier-' + getVideoBadgeTier(photo.id)"
+                  [title]="getVideoBadgeTitle(photo.id)">
                 <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </span>
             <div class="discover-item-overlay">

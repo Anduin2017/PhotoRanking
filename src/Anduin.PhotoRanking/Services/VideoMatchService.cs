@@ -29,7 +29,7 @@ public class VideoMatchService(
         return await BuildPhotoVideosResponseAsync(photoId, ct);
     }
 
-    public async Task<List<int>> GetPhotoIdsWithVideoAsync(IEnumerable<int> photoIds, CancellationToken ct = default)
+    public async Task<PhotoVideoBatchResponse> GetPhotoVideoBatchAsync(IEnumerable<int> photoIds, CancellationToken ct = default)
     {
         var distinctIds = photoIds
             .Where(id => id > 0)
@@ -39,16 +39,40 @@ public class VideoMatchService(
 
         if (distinctIds.Count == 0)
         {
-            return [];
+            return new PhotoVideoBatchResponse();
         }
 
-        return await context.PhotoVideoMatches
+        var activeRows = await context.PhotoVideoMatches
             .AsNoTracking()
             .NotCacheable()
             .Where(m => distinctIds.Contains(m.PhotoId) && !m.IsRejected)
-            .Select(m => m.PhotoId)
-            .Distinct()
+            .Select(m => new { m.PhotoId, m.Rank, m.Confidence, m.Id })
             .ToListAsync(ct);
+
+        var idsWithVideo = new List<int>();
+        var tiers = new Dictionary<int, string>();
+        foreach (var group in activeRows.GroupBy(r => r.PhotoId))
+        {
+            var primary = group
+                .OrderBy(r => r.Rank)
+                .ThenByDescending(r => r.Confidence)
+                .ThenBy(r => r.Id)
+                .First();
+            idsWithVideo.Add(group.Key);
+            tiers[group.Key] = VideoMatchTiers.FromConfidence(primary.Confidence);
+        }
+
+        return new PhotoVideoBatchResponse
+        {
+            PhotoIdsWithVideo = idsWithVideo,
+            PhotoVideoTiers = tiers
+        };
+    }
+
+    public async Task<List<int>> GetPhotoIdsWithVideoAsync(IEnumerable<int> photoIds, CancellationToken ct = default)
+    {
+        var batch = await GetPhotoVideoBatchAsync(photoIds, ct);
+        return batch.PhotoIdsWithVideo;
     }
 
     public async Task<List<AlbumVideoLinkDto>?> GetAlbumVideosAsync(string albumId, CancellationToken ct = default)
@@ -84,6 +108,7 @@ public class VideoMatchService(
             Height = l.Video.Height,
             IsBrowserPlayable = l.Video.IsBrowserPlayable,
             Confidence = l.Confidence,
+            MatchTier = VideoMatchTiers.FromConfidence(l.Confidence),
             MatchedPhotoCount = l.MatchedPhotoCount,
             TotalPhotoCount = l.TotalPhotoCount,
             AverageSimilarity = l.AverageSimilarity,
@@ -207,6 +232,7 @@ public class VideoMatchService(
             ClipEndSeconds = m.ClipEndSeconds,
             FrameSimilarity = m.FrameSimilarity,
             Confidence = m.Confidence,
+            MatchTier = VideoMatchTiers.FromConfidence(m.Confidence),
             Source = m.Source,
             StreamUrl = $"/api/videos/{m.VideoId}/stream"
         }).ToList();

@@ -1,7 +1,7 @@
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { PhotoService, Photo } from '../../services/photo';
+import { PhotoService, Photo, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 import { RouterModule, ActivatedRoute } from '@angular/router';
 
@@ -16,6 +16,7 @@ export class FeedComponent implements OnInit, OnDestroy {
   readonly scoreOptions = [0, 1, 2, 3, 4, 5, 6];
   photos: Photo[] = [];
   videoPhotoIds = new Set<number>();
+  videoPhotoTiers = new Map<number, VideoMatchTier>();
   isLoading = false;
   hasMore = true;
   pageSize = 20;
@@ -24,6 +25,7 @@ export class FeedComponent implements OnInit, OnDestroy {
   private cursorRank: number | undefined;
   private cursorId: number | undefined;
   private videoClearedSub: Subscription | null = null;
+  private videoTierChangedSub: Subscription | null = null;
 
   viewerOpen = false;
   initialPhotoId: number | null = null;
@@ -39,18 +41,38 @@ export class FeedComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
       this.videoPhotoIds.delete(photoId);
+      this.videoPhotoTiers.delete(photoId);
+    }) ?? null;
+
+    this.videoTierChangedSub = this.photoService.photoVideoTierChanged$?.subscribe(({ photoId, tier }) => {
+      if (tier === null) {
+        this.videoPhotoIds.delete(photoId);
+        this.videoPhotoTiers.delete(photoId);
+      } else {
+        this.videoPhotoIds.add(photoId);
+        this.videoPhotoTiers.set(photoId, tier);
+      }
     }) ?? null;
 
     this.loadMore();
 
     // Check URL for photo ID
-    this.route.queryParams.subscribe(params => {
+    this.route.queryParams.subscribe(() => {
       // Simple check, robust routing will be implemented later
     });
   }
 
   ngOnDestroy() {
     this.videoClearedSub?.unsubscribe();
+    this.videoTierChangedSub?.unsubscribe();
+  }
+
+  getVideoBadgeTier(photoId: number): VideoMatchTier {
+    return this.videoPhotoTiers.get(photoId) ?? 'blue';
+  }
+
+  getVideoBadgeTitle(photoId: number): string {
+    return `有同步视频（${videoMatchTierLabel(this.getVideoBadgeTier(photoId))}）`;
   }
 
   loadMore() {
@@ -95,6 +117,8 @@ export class FeedComponent implements OnInit, OnDestroy {
       next: res => {
         for (const id of res.photoIdsWithVideo ?? []) {
           this.videoPhotoIds.add(id);
+          const rawTier = res.photoVideoTiers?.[String(id)];
+          this.videoPhotoTiers.set(id, resolveVideoMatchTier(rawTier));
         }
       },
       error: () => { /* Ignore badge lookup errors */ }

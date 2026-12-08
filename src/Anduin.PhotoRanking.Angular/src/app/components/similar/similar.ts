@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { Photo, PhotoService } from '../../services/photo';
+import { Photo, PhotoService, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoViewerComponent } from '../photo-viewer/photo-viewer';
 
 @Component({
@@ -17,12 +17,14 @@ export class SimilarComponent implements OnInit, OnDestroy {
   targetPhoto: Photo | null = null;
   photos: Photo[] = [];
   videoPhotoIds = new Set<number>();
+  videoPhotoTiers = new Map<number, VideoMatchTier>();
   isLoading = true;
   isLoadingMore = false;
   hasMore = true;
   skip = 0;
   readonly take = 20;
   private videoClearedSub: Subscription | null = null;
+  private videoTierChangedSub: Subscription | null = null;
 
   viewerOpen = false;
   initialPhotoId: number | null = null;
@@ -32,6 +34,17 @@ export class SimilarComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.videoClearedSub = this.photoService.photoVideoCleared$?.subscribe(photoId => {
       this.videoPhotoIds.delete(photoId);
+      this.videoPhotoTiers.delete(photoId);
+    }) ?? null;
+
+    this.videoTierChangedSub = this.photoService.photoVideoTierChanged$?.subscribe(({ photoId, tier }) => {
+      if (tier === null) {
+        this.videoPhotoIds.delete(photoId);
+        this.videoPhotoTiers.delete(photoId);
+      } else {
+        this.videoPhotoIds.add(photoId);
+        this.videoPhotoTiers.set(photoId, tier);
+      }
     }) ?? null;
 
     this.route.params.subscribe(params => {
@@ -44,11 +57,21 @@ export class SimilarComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.videoClearedSub?.unsubscribe();
+    this.videoTierChangedSub?.unsubscribe();
+  }
+
+  getVideoBadgeTier(photoId: number): VideoMatchTier {
+    return this.videoPhotoTiers.get(photoId) ?? 'blue';
+  }
+
+  getVideoBadgeTitle(photoId: number): string {
+    return `有同步视频（${videoMatchTierLabel(this.getVideoBadgeTier(photoId))}）`;
   }
 
   resetAndLoad() {
     this.photos = [];
     this.videoPhotoIds.clear();
+    this.videoPhotoTiers.clear();
     this.skip = 0;
     this.hasMore = true;
     this.isLoading = true;
@@ -97,6 +120,8 @@ export class SimilarComponent implements OnInit, OnDestroy {
       next: res => {
         for (const id of res.photoIdsWithVideo ?? []) {
           this.videoPhotoIds.add(id);
+          const rawTier = res.photoVideoTiers?.[String(id)];
+          this.videoPhotoTiers.set(id, resolveVideoMatchTier(rawTier));
         }
       },
       error: () => { /* Ignore badge lookup errors */ }

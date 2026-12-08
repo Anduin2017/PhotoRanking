@@ -2,7 +2,7 @@ import { Component, ElementRef, EventEmitter, Input, OnInit, Output, ViewChild, 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { Photo, PhotoService, PhotoVideoMatch } from '../../services/photo';
+import { Photo, PhotoService, PhotoVideoMatch, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 import { PhotoVideoOverlayComponent } from '../photo-video-overlay/photo-video-overlay';
 import Swiper from 'swiper';
 import { Virtual, Zoom } from 'swiper/modules';
@@ -74,6 +74,17 @@ export class PhotoViewerComponent implements OnInit, AfterViewInit, OnDestroy, O
     public photoService: PhotoService, 
     private router: Router,
     private cdr: ChangeDetectorRef) { }
+
+  get primaryVideoTier(): VideoMatchTier {
+    if (this.videoMatches.length === 0) return 'blue';
+    const primary = this.videoMatches[0];
+    return resolveVideoMatchTier(primary.matchTier, primary.confidence);
+  }
+
+  get primaryVideoButtonTitle(): string {
+    const label = videoMatchTierLabel(this.primaryVideoTier);
+    return `${label} · 进入同步视频片段模式 (快捷键 V)`;
+  }
 
   ngOnInit() {
     this.summaryRefreshTimer = setInterval(() => this.refreshSummary(), 10000);

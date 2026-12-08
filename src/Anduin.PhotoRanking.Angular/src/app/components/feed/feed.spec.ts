@@ -53,7 +53,7 @@ describe('FeedComponent', () => {
     expect(comparison.textContent).toContain('4.37');
   });
 
-  it('renders a video badge for photos with matched videos and removes it when cleared', () => {
+  it('renders color-coded video badges and updates or removes them on tier changes', () => {
     const photo: Photo = {
       id: 77,
       filePath: 'photo.jpg',
@@ -65,7 +65,19 @@ describe('FeedComponent', () => {
     component.videoPhotoIds.add(77);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.video-badge')).toBeTruthy();
+    let badge: HTMLElement | null = fixture.nativeElement.querySelector('.video-badge');
+    expect(badge).toBeTruthy();
+    expect(badge!.classList.contains('tier-blue')).toBe(true);
+
+    component.photoService.photoVideoTierChanged$.next({ photoId: 77, tier: 'yellow' });
+    fixture.detectChanges();
+    badge = fixture.nativeElement.querySelector('.video-badge');
+    expect(badge!.classList.contains('tier-yellow')).toBe(true);
+
+    component.photoService.photoVideoTierChanged$.next({ photoId: 77, tier: 'red' });
+    fixture.detectChanges();
+    badge = fixture.nativeElement.querySelector('.video-badge');
+    expect(badge!.classList.contains('tier-red')).toBe(true);
 
     component.photoService.photoVideoCleared$.next(77);
     fixture.detectChanges();

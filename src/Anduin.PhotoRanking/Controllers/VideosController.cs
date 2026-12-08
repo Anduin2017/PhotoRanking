@@ -37,11 +37,8 @@ public class VideosController(VideoMatchService videoMatchService) : ControllerB
             return BadRequest(new { error = $"At most {VideoMatchService.MaxBatchSize} photoIds are allowed per request." });
         }
 
-        var idsWithVideo = await videoMatchService.GetPhotoIdsWithVideoAsync(request.PhotoIds, ct);
-        return Ok(new PhotoVideoBatchResponse
-        {
-            PhotoIdsWithVideo = idsWithVideo
-        });
+        var batch = await videoMatchService.GetPhotoVideoBatchAsync(request.PhotoIds, ct);
+        return Ok(batch);
     }
 
     [HttpGet("albums/{*albumId}")]

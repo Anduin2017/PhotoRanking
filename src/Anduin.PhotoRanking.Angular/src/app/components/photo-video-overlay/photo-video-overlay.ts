@@ -11,7 +11,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { PhotoVideoMatch } from '../../services/photo';
+import { PhotoVideoMatch, resolveVideoMatchTier, VideoMatchTier, videoMatchTierLabel } from '../../services/photo';
 
 @Component({
   selector: 'app-photo-video-overlay',
@@ -46,6 +46,14 @@ export class PhotoVideoOverlayComponent implements OnChanges, OnDestroy {
 
   get activeMatch(): PhotoVideoMatch | null {
     return this.matches[this.selectedIndex] ?? null;
+  }
+
+  matchTier(match: PhotoVideoMatch): VideoMatchTier {
+    return resolveVideoMatchTier(match.matchTier, match.confidence);
+  }
+
+  matchTierText(match: PhotoVideoMatch): string {
+    return videoMatchTierLabel(this.matchTier(match));
   }
 
   get effectiveDuration(): number {
