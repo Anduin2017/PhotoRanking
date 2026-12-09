@@ -466,7 +466,7 @@ public class PhotoSummaryServiceTests
     private class RecordingModel : HttpMessageHandler, IHttpClientFactory
     {
         public List<JObject> Requests { get; } = [];
-        public string ExpectedModel { get; set; } = "aiursoft-localization:latest";
+        public string ExpectedModel { get; set; } = "aiursoft-background-jobs:latest";
         public string? LastEndpoint { get; private set; }
         public string? LastToken { get; private set; }
         public Func<int, Task>? OnRequest { get; set; }

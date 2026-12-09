@@ -144,7 +144,7 @@ Configure the server's existing `/data/appsettings.json` (or environment variabl
 ```json
 "Summary": {
   "Endpoint": "https://ollama.aiursoft.com/api/chat",
-  "Model": "aiursoft-localization:latest",
+  "Model": "aiursoft-background-jobs:latest",
   "ApiKey": "YOUR_DEDICATED_GATEWAY_KEY",
   "TimeoutSeconds": 900,
   "MaxOutputTokens": 4096,
@@ -161,7 +161,7 @@ Bearer token. For example:
 ```yaml
 environment:
   Summary__Endpoint: https://ollama.aiursoft.com/api/chat
-  Summary__Model: aiursoft-localization:latest
+  Summary__Model: aiursoft-background-jobs:latest
   Summary__ApiKey: ${PHOTORANKING_AI_TOKEN}
   Summary__TimeoutSeconds: 900
   Summary__MaxOutputTokens: 4096
