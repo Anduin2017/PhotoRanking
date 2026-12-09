@@ -7,7 +7,7 @@ public class SummaryOptions
     public const string SectionName = "Summary";
 
     public string Endpoint { get; set; } = "https://ollama.aiursoft.com/api/chat";
-    public string Model { get; set; } = "aiursoft-localization:latest";
+    public string Model { get; set; } = "aiursoft-background-jobs:latest";
     public string ApiKey { get; set; } = string.Empty;
 
     [Range(1, 7200)]
